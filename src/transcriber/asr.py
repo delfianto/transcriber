@@ -17,13 +17,6 @@ class AsrError(RuntimeError):
     pass
 
 
-def resolve_model(ref: str) -> str:
-    p = Path(ref).expanduser()
-    if p.is_dir():
-        return str(p)
-    return ref
-
-
 def preload_cuda_libs() -> None:
     """Load cuBLAS/cuDNN from the nvidia pip wheels into the process.
 
@@ -61,7 +54,7 @@ def load_model(cfg: Config) -> Any:
     except ImportError as exc:  # pragma: no cover
         raise AsrError("faster-whisper is not installed; run `uv sync`") from exc
 
-    model_ref = resolve_model(cfg.asr_model)
+    model_ref = cfg.asr_model
     kwargs: dict[str, Any] = {
         "device": cfg.device,
         "compute_type": cfg.compute_type,

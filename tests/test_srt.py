@@ -1,6 +1,6 @@
-from whisper_harness.models import Segment
-from whisper_harness.postprocess import clean_text, filter_segments, is_hallucination
-from whisper_harness.srt import fmt_timestamp, render_srt, wrap_text
+from transcriber.models import Segment
+from transcriber.postprocess import clean_text, filter_segments, is_hallucination
+from transcriber.srt import fmt_timestamp, render_srt, wrap_text
 
 
 def test_timestamp():

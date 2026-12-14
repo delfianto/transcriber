@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for AI agents (and humans) contributing to **whisper-harness**.
+Guidance for AI agents (and humans) contributing to **transcriber**.
 
 ## What this project is
 
@@ -17,7 +17,7 @@ magic**, **honest output** (drop hallucinations, never invent dialogue).
 ## Layout
 
 ```
-src/whisper_harness/
+src/transcriber/
 ├── config.py     # .env → frozen dataclass Config (single source of truth)
 ├── media.py      # ffprobe + cached wav extraction
 ├── asr.py        # faster-whisper wrapper, CUDA preload, cue splitting
@@ -92,10 +92,10 @@ step unless the repository is ever recreated as SHA-1.
 ## CLI contract
 
 ```
-whisper-harness doctor                  # print resolved config + checks
-whisper-harness run MEDIA [--diarize]   # SRT + JSON (+ .diarized.txt)
-whisper-harness asr MEDIA               # SRT + JSON
-whisper-harness diarize MEDIA           # .turns.json
+transcriber doctor                  # print resolved config + checks
+transcriber run MEDIA [--diarize]   # SRT + JSON (+ .diarized.txt)
+transcriber asr MEDIA               # SRT + JSON
+transcriber diarize MEDIA           # .turns.json
 ```
 
 Relative media paths resolve against `PROJECT_DIR`. `--model`, `--language`,

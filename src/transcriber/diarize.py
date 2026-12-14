@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from .config import Config
 from .models import Segment, Turn, speaker_letter
@@ -21,6 +21,20 @@ def available() -> bool:
         return False
 
 
+class _PipelineFactory(Protocol):
+    def from_pretrained(self, model: str, /, *, token: str | None) -> Any: ...
+
+
+def load_pipeline(factory: _PipelineFactory, model: str, token: str | None) -> Any:
+    try:
+        pipeline = factory.from_pretrained(model, token=token)
+    except Exception as exc:
+        raise DiarizationError(f"failed to load {model!r}: {exc}") from exc
+    if pipeline is None:
+        raise DiarizationError(f"failed to load {model!r}. Check model access and your HF token.")
+    return pipeline
+
+
 def run(wav: Path, cfg: Config) -> list[Turn]:
     if not available():
         raise DiarizationError("pyannote.audio is not installed; run `uv sync --extra diarize`")
@@ -30,15 +44,7 @@ def run(wav: Path, cfg: Config) -> list[Turn]:
     except ImportError as exc:  # pragma: no cover
         raise DiarizationError(str(exc)) from exc
 
-    token = cfg.hf_token
-    pipeline: Any
-    loader: Any = Pipeline.from_pretrained
-    try:
-        pipeline = loader(cfg.diarization_model, token=token)
-    except TypeError:  # pyannote.audio < 3.1 uses use_auth_token
-        pipeline = loader(cfg.diarization_model, use_auth_token=token)
-    except Exception as exc:  # pragma: no cover - network/gate dependent
-        raise DiarizationError(f"failed to load {cfg.diarization_model!r}: {exc}") from exc
+    pipeline = load_pipeline(Pipeline, cfg.diarization_model, cfg.hf_token)
 
     if cfg.diarization_device.startswith("cuda"):
         pipeline.to(torch.device(cfg.diarization_device))

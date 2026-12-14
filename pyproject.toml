@@ -1,43 +1,50 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "whisper-harness"
+name = "transcriber"
 version = "0.1.0"
-description = "ASR + diarization harness for long media, configurable via .env"
+description = "Transcribe audio and video into subtitles and JSON with optional speaker labels"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = [
-    "faster-whisper>=1.1.0",
-    "numpy>=1.24",
-    "python-dotenv>=1.0.1",
+    "faster-whisper>=1.2.1",
+    "numpy>=2.2.6; python_version == '3.10'",
+    "numpy>=2.4.6; python_version == '3.11'",
+    "numpy>=2.5.5; python_version >= '3.12'",
+    "python-dotenv>=1.2.4",
 ]
 
 [project.optional-dependencies]
 cuda12 = [
-    "nvidia-cublas-cu12>=12.4",
-    "nvidia-cudnn-cu12>=9.1",
+    "nvidia-cublas-cu12>=12.9.3.13",
+    "nvidia-cudnn-cu12>=9.29.0.40",
 ]
 diarize = [
-    "pyannote.audio>=3.1.0",
-    "torch>=2.1",
-    "torchaudio>=2.1",
+    "pyannote.audio>=4.0.7; python_version == '3.10'",
+    "pyannote.audio>=4.2.0; python_version >= '3.11'",
+    "torch>=2.14.1; python_version == '3.10'",
+    "torch>=2.15.0; python_version >= '3.11'",
+    "torchaudio>=2.11.1",
 ]
 
 [dependency-groups]
 dev = [
-    "pytest>=8.0",
-    "ruff>=0.9",
-    "basedpyright>=1.28",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+    "basedpyright>=1.40.2",
 ]
 
 [project.scripts]
-whisper-harness = "whisper_harness.cli:main"
+transcriber = "transcriber.cli:main"
+
+[tool.hatch.build.targets.sdist]
+exclude = ["/uv.toml", "/.envrc", "/.env", "/.venv*"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/whisper_harness"]
+packages = ["src/transcriber"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -67,12 +74,13 @@ allowed-confusables = ["，", "．", "！", "？"]
 "tests/*" = ["ANN", "PLR2004", "S101"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["whisper_harness"]
+known-first-party = ["transcriber"]
 
 [tool.ruff.format]
 quote-style = "double"
 
 [tool.basedpyright]
+extraPaths = ["src"]
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
 include = ["src", "tests"]

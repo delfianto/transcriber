@@ -35,6 +35,21 @@ def _path(value: str | None, default: Path) -> Path:
     return Path(value.strip()).expanduser()
 
 
+def _resolve_model(ref: str, models_dir: Path) -> str:
+    """Resolve local paths under MODELS_DIR and preserve bare Whisper size names."""
+    candidate = models_dir / Path(ref).expanduser()
+    if candidate.is_dir():
+        return str(candidate)
+    # A missing owner/repo may be a Hub ID. Explicit paths stay local.
+    if (
+        ref.count("/") == 1
+        and not ref.startswith((".", "/", "~"))
+        and not candidate.parent.is_dir()
+    ):
+        return ref
+    return str(candidate) if "/" in ref else ref
+
+
 def _hf_token(explicit: str | None) -> str | None:
     if explicit and explicit.strip():
         return explicit.strip()
@@ -118,7 +133,11 @@ def load_config(env_file: str | Path | None = None) -> Config:
     if env_file:
         path = Path(env_file).expanduser()
     else:
-        path = Path(os.environ.get("WH_ENV_FILE", REPO_ROOT / ".env"))
+        path = Path(
+            os.environ.get(
+                "TRANSCRIBER_ENV_FILE", os.environ.get("WH_ENV_FILE", REPO_ROOT / ".env")
+            )
+        )
     if path.is_file():
         load_dotenv(path, override=False)
 
@@ -127,7 +146,7 @@ def load_config(env_file: str | Path | None = None) -> Config:
     output_dir = _path(output_raw, project_dir) if output_raw else project_dir
     models_dir = _path(
         os.environ.get("MODELS_DIR"),
-        Path.home() / ".cache" / "whisper-harness" / "models",
+        Path.home() / ".cache" / "transcriber" / "models",
     )
     hf_home = _path(os.environ.get("HF_HOME"), models_dir / "hf")
 
@@ -140,7 +159,7 @@ def load_config(env_file: str | Path | None = None) -> Config:
         output_dir=output_dir,
         models_dir=models_dir,
         hf_home=hf_home,
-        asr_model=os.environ.get("ASR_MODEL", "large-v3").strip(),
+        asr_model=_resolve_model(os.environ.get("ASR_MODEL", "").strip() or "large-v3", models_dir),
         language=os.environ.get("ASR_LANGUAGE", "ja").strip() or "ja",
         device=os.environ.get("ASR_DEVICE", "cuda").strip() or "cuda",
         device_index=_int(os.environ.get("ASR_DEVICE_INDEX"), 0),

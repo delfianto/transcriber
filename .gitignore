@@ -222,9 +222,9 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# whisper-harness
+# transcriber
 .env
 .venv/
-.harness-cache/
+.transcriber-cache/
 *.wav
 *.tmp

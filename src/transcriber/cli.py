@@ -29,8 +29,8 @@ def _resolve_media(value: str, cfg: Config) -> Path:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="whisper-harness",
-        description="ASR + diarization harness for long media.",
+        prog="transcriber",
+        description="Transcribe audio and video with optional speaker labels.",
     )
     parser.add_argument("--env", help="path to .env (default: repo root .env)")
     parser.add_argument("--version", action="version", version=__version__)
