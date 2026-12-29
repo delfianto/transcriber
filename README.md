@@ -11,7 +11,7 @@ Speaker labels such as `[A]` and `[B]` distinguish voices within the recording.
 ## Quick start
 
 Install [uv](https://docs.astral.sh/uv/) and make sure `ffmpeg` and `ffprobe`
-are on your PATH. The checkout selects Python 3.14.
+are on your PATH. The checkout selects Python 3.14.11.
 
 ```sh
 git clone https://github.com/delfianto/transcriber.git
