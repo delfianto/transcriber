@@ -42,8 +42,13 @@ transcriber asr interview.mp4
 Relative media paths resolve under `PROJECT_DIR`. A model name such as `small`
 or `large-v3` downloads weights on first use. For offline use, set `ASR_MODEL`
 to a local CTranslate2 model directory. Both `ASR_MODEL` and `--model` resolve
-relative paths under `MODELS_DIR`. For example, `ASR_MODEL=asr/kotoba-whisper-v2.0-faster`
-loads `MODELS_DIR/asr/kotoba-whisper-v2.0-faster`. Absolute paths also work.
+relative paths under `MODELS_DIR`. For example, `ASR_MODEL=kotoba-whisper-v2.0-faster`
+loads `MODELS_DIR/kotoba-whisper-v2.0-faster`. Absolute paths also work.
+
+The model directory is flat: single-file GGUF or SafeTensors weights live
+directly under `MODELS_DIR`, while multi-file formats that require config or
+tokenizer siblings (for example CTranslate2 and Transformers directories) use
+one leaf directory each.
 
 For a smaller installation, use `uv sync --locked` for transcription alone.
 Add `--extra cuda12` for CUDA 12 libraries or `--extra diarize` for speaker
@@ -74,7 +79,7 @@ Example profile:
 MODELS_DIR=/path/to/models/transcriber
 PROJECT_DIR=/path/to/media
 ASR_BACKEND=nemo-speech
-ASR_MODEL=asr/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-IQ4_NL.gguf
+ASR_MODEL=NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-IQ4_NL.gguf
 ASR_LANGUAGE=ja
 ASR_DEVICE=cuda
 ASR_DEVICE_INDEX=0

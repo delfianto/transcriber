@@ -12,14 +12,13 @@ def test_nemo_command_maps_config_and_overrides(
     root = tmp_path / "models"
     (root / "profiles").mkdir(parents=True)
     (root / "profiles" / "nemotron.yaml").write_text("asr: {}\n")
-    (root / "asr" / "nemotron").mkdir(parents=True)
-    (root / "asr" / "nemotron" / "decoder.gguf").write_bytes(b"gguf")
-    (root / "asr" / "nemotron" / "dflash.gguf").write_bytes(b"gguf")
+    (root / "decoder.gguf").write_bytes(b"gguf")
+    (root / "dflash.gguf").write_bytes(b"gguf")
     monkeypatch.setenv("MODELS_DIR", str(root))
     monkeypatch.setenv("ASR_BACKEND", "nemo-speech")
-    monkeypatch.setenv("ASR_MODEL", "asr/nemotron/decoder.gguf")
+    monkeypatch.setenv("ASR_MODEL", "decoder.gguf")
     monkeypatch.setenv("NEMO_SPEECH_CONFIG", "profiles/nemotron.yaml")
-    monkeypatch.setenv("NEMO_SPEECH_DFLASH", "asr/nemotron/dflash.gguf")
+    monkeypatch.setenv("NEMO_SPEECH_DFLASH", "dflash.gguf")
     monkeypatch.setenv("NEMO_SPEECH_INSTRUCTION", "Transcribe verbatim.")
     monkeypatch.setenv("ASR_LANGUAGE", "ja")
     monkeypatch.setenv("ASR_DEVICE", "cuda")
@@ -36,13 +35,13 @@ def test_nemo_command_maps_config_and_overrides(
         "transcribe",
         "/tmp/sample.wav",
         "--model",
-        str(root / "asr" / "nemotron" / "decoder.gguf"),
+        str(root / "decoder.gguf"),
         "--format",
         "json",
         "--config",
         str(root / "profiles" / "nemotron.yaml"),
         "--asr.salm.dflash_path",
-        str(root / "asr" / "nemotron" / "dflash.gguf"),
+        str(root / "dflash.gguf"),
         "-l",
         "ja",
         "--gpu",
