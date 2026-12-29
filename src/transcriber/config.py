@@ -38,7 +38,7 @@ def _path(value: str | None, default: Path) -> Path:
 def _resolve_model(ref: str, models_dir: Path) -> str:
     """Resolve local paths under MODELS_DIR and preserve bare Whisper size names."""
     candidate = models_dir / Path(ref).expanduser()
-    if candidate.is_dir():
+    if candidate.is_dir() or candidate.is_file():
         return str(candidate)
     # A missing owner/repo may be a Hub ID. Explicit paths stay local.
     if (
@@ -48,6 +48,16 @@ def _resolve_model(ref: str, models_dir: Path) -> str:
     ):
         return ref
     return str(candidate) if "/" in ref else ref
+
+
+def _optional_model_path(value: str | None, models_dir: Path) -> str | None:
+    raw = (value or "").strip()
+    if not raw:
+        return None
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        path = models_dir / path
+    return str(path)
 
 
 def _hf_token(explicit: str | None) -> str | None:
@@ -68,7 +78,12 @@ class Config:
     models_dir: Path
     hf_home: Path
 
+    asr_backend: str
     asr_model: str
+    nemo_speech_bin: str
+    nemo_speech_config: str | None
+    nemo_speech_dflash: str | None
+    nemo_speech_instruction: str | None
     language: str
     device: str
     device_index: int
@@ -99,7 +114,10 @@ class Config:
 
     @property
     def asr_is_local(self) -> bool:
-        return Path(self.asr_model).is_dir()
+        path = Path(self.asr_model)
+        if self.asr_backend == "nemo-speech":
+            return path.is_file()
+        return path.is_dir()
 
     def output_path(self, media: Path, suffix: str | None = None, ext: str = "srt") -> Path:
         suffix = suffix if suffix is not None else (self.output_suffix or f".{self.language}")
@@ -114,8 +132,13 @@ class Config:
             ("output_dir", self.output_dir),
             ("models_dir", self.models_dir),
             ("hf_home", self.hf_home),
+            ("asr_backend", self.asr_backend),
             ("asr_model", self.asr_model),
             ("asr_local", self.asr_is_local),
+            ("nemo_speech_bin", self.nemo_speech_bin),
+            ("nemo_speech_config", self.nemo_speech_config or ""),
+            ("nemo_speech_dflash", self.nemo_speech_dflash or ""),
+            ("nemo_speech_instruction", self.nemo_speech_instruction or ""),
             ("language", self.language),
             ("device", f"{self.device}:{self.device_index}"),
             ("compute_type", self.compute_type),
@@ -154,12 +177,18 @@ def load_config(env_file: str | Path | None = None) -> Config:
     os.environ.setdefault("HF_HOME", str(hf_home))
     os.environ.setdefault("HUGGINGFACE_HUB_CACHE", str(hf_home / "hub"))
 
+    asr_backend = os.environ.get("ASR_BACKEND", "whisper").strip().lower() or "whisper"
     return Config(
         project_dir=project_dir,
         output_dir=output_dir,
         models_dir=models_dir,
         hf_home=hf_home,
+        asr_backend=asr_backend,
         asr_model=_resolve_model(os.environ.get("ASR_MODEL", "").strip() or "large-v3", models_dir),
+        nemo_speech_bin=os.environ.get("NEMO_SPEECH_BIN", "nemo-speech").strip() or "nemo-speech",
+        nemo_speech_config=_optional_model_path(os.environ.get("NEMO_SPEECH_CONFIG"), models_dir),
+        nemo_speech_dflash=_optional_model_path(os.environ.get("NEMO_SPEECH_DFLASH"), models_dir),
+        nemo_speech_instruction=(os.environ.get("NEMO_SPEECH_INSTRUCTION", "").strip() or None),
         language=os.environ.get("ASR_LANGUAGE", "ja").strip() or "ja",
         device=os.environ.get("ASR_DEVICE", "cuda").strip() or "cuda",
         device_index=_int(os.environ.get("ASR_DEVICE_INDEX"), 0),

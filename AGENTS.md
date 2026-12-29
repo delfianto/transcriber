@@ -7,8 +7,8 @@ Guidance for AI agents (and humans) contributing to **transcriber**.
 A small, composable CLI that turns long media into subtitles:
 
 ```
-media → ffmpeg (16 kHz mono wav) → faster-whisper → cue splitting → SRT/JSON
-                                             └→ optional pyannote diarization
+media → ffmpeg (16 kHz mono wav) → faster-whisper or nemo-speech → cue splitting → SRT/JSON
+                                                            └→ optional diarization
 ```
 
 Design goals, in order: **configurable paths**, **swappable models**, **no hidden
@@ -20,7 +20,7 @@ magic**, **honest output** (drop hallucinations, never invent dialogue).
 src/transcriber/
 ├── config.py     # .env → frozen dataclass Config (single source of truth)
 ├── media.py      # ffprobe + cached wav extraction
-├── asr.py        # faster-whisper wrapper, CUDA preload, cue splitting
+├── asr.py        # faster-whisper + Nemo-Speech wrapper, CUDA preload, cue splitting
 ├── diarize.py    # optional pyannote, speaker assignment (lazy imports)
 ├── postprocess.py# hallucination filter + text cleanup
 ├── srt.py        # timestamp formatting, wrapping, writer

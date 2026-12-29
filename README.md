@@ -1,8 +1,8 @@
 # Transcriber
 
 Transcriber turns speech in audio and video files into timed subtitles and a JSON
-transcript. It uses FFmpeg to extract audio, faster-whisper to recognize speech,
-and optionally pyannote.audio to identify when each speaker talks.
+transcript. It uses FFmpeg to extract audio, faster-whisper or NVIDIA NeMo-Speech.cpp
+to recognize speech, and optionally diarization to identify when each speaker talks.
 
 For example, `transcriber run interview.mp4 --language en --diarize --labels`
 writes `interview.en.srt`, `interview.en.json`, and `interview.diarized.txt`.
@@ -48,6 +48,48 @@ loads `MODELS_DIR/asr/kotoba-whisper-v2.0-faster`. Absolute paths also work.
 For a smaller installation, use `uv sync --locked` for transcription alone.
 Add `--extra cuda12` for CUDA 12 libraries or `--extra diarize` for speaker
 diarization. Include every extra you want to keep each time you run `uv sync`.
+
+## NeMo-Speech speech-LLM backend
+
+Set `ASR_BACKEND=nemo-speech` to run an NVIDIA NeMo-Speech.cpp speech-LLM model
+(such as Nemotron 3.5 Transcribe) instead of faster-whisper. The runtime binary
+must be installed separately; `NEMO_SPEECH_BIN` names it on `PATH` or gives its
+path.
+
+For speech-LLM models, `ASR_MODEL` points at the decoder GGUF file. Its encoder
+GGUF must sit in the same directory with the filename embedded in the decoder
+or be passed in the engine profile. Optional settings:
+
+- `NEMO_SPEECH_CONFIG`: NeMo-Speech YAML engine profile, e.g. GPU memory,
+  `asr.salm.n_cpu_moe`, batching, and DFlash2. Relative paths resolve under
+  `MODELS_DIR`.
+- `NEMO_SPEECH_DFLASH`: optional DFlash2 draft GGUF. DFlash2 needs the batched
+  CUDA path with all experts on the GPU, so a 16 GB card should use an engine
+  profile with `n_cpu_moe` and `mtp_draft: 0` instead.
+- `NEMO_SPEECH_INSTRUCTION`: optional instruction prompt sent with the audio.
+
+Example profile:
+
+```dotenv
+MODELS_DIR=/path/to/models/transcriber
+PROJECT_DIR=/path/to/media
+ASR_BACKEND=nemo-speech
+ASR_MODEL=asr/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-IQ4_NL.gguf
+ASR_LANGUAGE=ja
+ASR_DEVICE=cuda
+ASR_DEVICE_INDEX=0
+NEMO_SPEECH_BIN=nemo-speech
+NEMO_SPEECH_CONFIG=profiles/nemotron-3.5-transcribe-iq4_nl.yaml
+NEMO_SPEECH_DFLASH=
+NEMO_SPEECH_INSTRUCTION=
+```
+
+The backend calls `nemo-speech transcribe --format json`, so word timestamps come
+from the model's CTC alignment and are grouped into subtitle cues by the same
+`ASR_SPLIT_MAX_CHARS` / `ASR_SPLIT_MAX_DURATION` settings. With the
+`nemo-speech` backend, `run --diarize` uses the speech-LLM's native speaker tags
+instead of pyannote.audio. `transcriber doctor` also checks the runtime binary
+and any configured YAML/DFlash2 files.
 
 ## Commands
 

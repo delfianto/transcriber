@@ -139,20 +139,25 @@ def _cmd_run(args: argparse.Namespace, cfg: Config) -> int:
 
     print(f"media   {media} ({info.duration / 60:.1f} min)")
     print(f"audio   {wav}")
-    model = load_model(cfg)
-    segments = filter_segments(transcribe(wav, cfg, model))
-    print(f"asr     {len(segments)} segments")
-
     want_diar = cfg.diarization_enabled if args.diarize is None else args.diarize
     labels = cfg.diarization_labels_in_srt if args.labels is None else args.labels
+    native_diar = want_diar and cfg.asr_backend == "nemo-speech"
+    model = load_model(cfg)
+    segments = filter_segments(transcribe(wav, cfg, model, diarize=native_diar))
+    print(f"asr     {len(segments)} segments")
 
     if want_diar:
-        turns = diarizer.run(wav, cfg)
-        diarizer.assign_speakers(segments, turns)
         out_dir = Path(args.out_dir).expanduser() if args.out_dir else cfg.output_dir
+        out_dir.mkdir(parents=True, exist_ok=True)
         txt_path = out_dir / f"{media.stem}.diarized.txt"
-        txt_path.write_text(diarizer.render_text(segments), encoding="utf-8")
-        print(f"diar    {len(turns)} turns -> {txt_path}")
+        if native_diar:
+            txt_path.write_text(diarizer.render_text(segments), encoding="utf-8")
+            print(f"diar    native -> {txt_path}")
+        else:
+            turns = diarizer.run(wav, cfg)
+            diarizer.assign_speakers(segments, turns)
+            txt_path.write_text(diarizer.render_text(segments), encoding="utf-8")
+            print(f"diar    {len(turns)} turns -> {txt_path}")
 
     segments = merge_close(segments, args.merge_gap)
     paths = _write_outputs(segments, media, cfg, args, labels)
@@ -197,9 +202,19 @@ def _cmd_doctor(_args: argparse.Namespace, cfg: Config) -> int:
         ("project_dir exists", cfg.project_dir.is_dir()),
         ("output_dir exists", cfg.output_dir.is_dir()),
         ("models_dir exists", cfg.models_dir.is_dir()),
-        ("asr model path", cfg.asr_is_local and Path(cfg.asr_model).is_dir()),
-        ("pyannote installed", diarizer.available()),
+        ("asr backend", cfg.asr_backend in {"whisper", "nemo-speech"}),
+        ("asr model path", cfg.asr_is_local),
     ]
+    if cfg.asr_backend == "nemo-speech":
+        runtime = Path(cfg.nemo_speech_bin).expanduser()
+        runtime_ok = runtime.is_file() or shutil.which(cfg.nemo_speech_bin) is not None
+        checks.append(("nemo-speech runtime", runtime_ok))
+        if cfg.nemo_speech_config:
+            checks.append(("nemo-speech config", Path(cfg.nemo_speech_config).is_file()))
+        if cfg.nemo_speech_dflash:
+            checks.append(("nemo-speech DFlash2", Path(cfg.nemo_speech_dflash).is_file()))
+    else:
+        checks.append(("pyannote installed", diarizer.available()))
     width = max(len(k) for k, _ in checks)
     for name, ok in checks:
         print(f"{name:<{width}}  {'ok' if ok else 'missing'}")

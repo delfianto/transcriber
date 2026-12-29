@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import contextlib
+import json
+import shutil
+import subprocess
 import wave
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from .config import Config
-from .models import Segment
+from .models import ALPHABET_SIZE, Segment, speaker_letter
 
 
 class AsrError(RuntimeError):
@@ -45,7 +49,37 @@ def preload_cuda_libs() -> None:
                 ctypes.CDLL(str(lib), mode=ctypes.RTLD_GLOBAL)
 
 
+@dataclass(frozen=True)
+class NemoSpeechModel:
+    binary: str
+
+
+def _nemo_binary(value: str) -> str:
+    path = Path(value).expanduser()
+    if path.is_file():
+        return str(path)
+    resolved = shutil.which(value)
+    if resolved is None:
+        raise AsrError(f"Nemo-Speech runtime not found: {value!r} (set NEMO_SPEECH_BIN)")
+    return resolved
+
+
+def _load_nemo_model(cfg: Config) -> NemoSpeechModel:
+    model_path = Path(cfg.asr_model)
+    if not model_path.is_file():
+        raise AsrError(f"Nemo-Speech decoder GGUF not found: {model_path}")
+    if cfg.nemo_speech_config and not Path(cfg.nemo_speech_config).is_file():
+        raise AsrError(f"Nemo-Speech config not found: {cfg.nemo_speech_config}")
+    if cfg.nemo_speech_dflash and not Path(cfg.nemo_speech_dflash).is_file():
+        raise AsrError(f"Nemo-Speech DFlash2 GGUF not found: {cfg.nemo_speech_dflash}")
+    return NemoSpeechModel(binary=_nemo_binary(cfg.nemo_speech_bin))
+
+
 def load_model(cfg: Config) -> Any:
+    if cfg.asr_backend == "nemo-speech":
+        return _load_nemo_model(cfg)
+    if cfg.asr_backend != "whisper":
+        raise AsrError(f"unknown ASR backend {cfg.asr_backend!r}; use whisper or nemo-speech")
     if cfg.device.startswith("cuda"):
         preload_cuda_libs()
 
@@ -85,6 +119,148 @@ PUNCT = "。、．，！？!?…」』"
 WAV_CHANNELS = 1
 WAV_SAMPLE_WIDTH = 2
 MAX_CUE_FACTOR = 2.0
+
+
+def nemo_command(
+    wav: Path, cfg: Config, model: NemoSpeechModel, *, diarize: bool = False
+) -> list[str]:
+    """Build the Nemo-Speech CLI command for one WAV file."""
+
+    cmd = [model.binary, "transcribe", str(wav), "--model", cfg.asr_model, "--format", "json"]
+    if cfg.nemo_speech_config:
+        cmd.extend(["--config", cfg.nemo_speech_config])
+    if cfg.nemo_speech_dflash:
+        cmd.extend(["--asr.salm.dflash_path", cfg.nemo_speech_dflash])
+    if cfg.language:
+        cmd.extend(["-l", cfg.language])
+    if cfg.device == "cpu":
+        cmd.extend(["--device", "cpu"])
+    elif cfg.device.startswith("cuda"):
+        cmd.extend(["--gpu", str(cfg.device_index)])
+    else:
+        cmd.extend(["--device", cfg.device])
+    if cfg.nemo_speech_instruction:
+        cmd.extend(["--instruction", cfg.nemo_speech_instruction])
+    if diarize:
+        cmd.append("--diarize")
+    return cmd
+
+
+def _nemo_number(value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    return float(value)
+
+
+def _speaker_label(number: int) -> str:
+    if number <= ALPHABET_SIZE:
+        return chr(ord("A") + number - 1)
+    return str(number)
+
+
+def _nemo_speaker(value: Any) -> str | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return _speaker_label(value) if value > 0 else None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        if text.startswith("spk:") and text[4:].isdigit():
+            return _speaker_label(int(text[4:]) + 1)
+        return speaker_letter(text)
+    return None
+
+
+def _join_word_tokens(tokens: list[str]) -> str:
+    text = ""
+    for raw in tokens:
+        token = raw.strip()
+        if not token:
+            continue
+        if not text:
+            text = token
+        elif token[0] in ".,!?;:%)]}、。，．！？…」』":
+            text += token
+        else:
+            text += " " + token
+    return text
+
+
+def segments_from_nemo(payload: Any, cfg: Config) -> list[Segment]:
+    """Convert a Nemo-Speech JSON result into cue-sized segments."""
+
+    if not isinstance(payload, dict):
+        raise AsrError("Nemo-Speech returned a non-object JSON result")
+    raw_words = payload.get("words")
+    words: list[dict[str, Any]] = (
+        [item for item in raw_words if isinstance(item, dict)]
+        if isinstance(raw_words, list)
+        else []
+    )
+    if not words:
+        text_value = payload.get("text")
+        text = text_value.strip() if isinstance(text_value, str) else ""
+        if not text:
+            return []
+        duration = max(_nemo_number(payload.get("duration")), 0.0)
+        return [Segment(start=0.0, end=duration, text=text)]
+
+    segments: list[Segment] = []
+    buffer: list[tuple[str, float, float]] = []
+    buffer_speaker: str | None = None
+
+    def flush() -> None:
+        nonlocal buffer_speaker
+        if not buffer:
+            return
+        start = buffer[0][1]
+        end = max(buffer[-1][2], start)
+        text = _join_word_tokens([item[0] for item in buffer])
+        segments.append(Segment(start=start, end=end, text=text, speaker=buffer_speaker))
+        buffer.clear()
+        buffer_speaker = None
+
+    for item in words:
+        raw_token = item.get("word")
+        if not isinstance(raw_token, str) or not raw_token:
+            continue
+        start = _nemo_number(item.get("start"))
+        end = max(_nemo_number(item.get("end")), start)
+        speaker = _nemo_speaker(item.get("speaker"))
+        if buffer and speaker != buffer_speaker:
+            flush()
+        if not buffer:
+            buffer_speaker = speaker
+        buffer.append((raw_token, start, end))
+        text = _join_word_tokens([part[0] for part in buffer])
+        if (
+            len(text) >= cfg.split_max_chars
+            or end - buffer[0][1] >= cfg.split_max_duration
+            or text.endswith(tuple(PUNCT + "."))
+        ):
+            flush()
+    flush()
+    return segments
+
+
+def _transcribe_nemo(
+    wav: Path, cfg: Config, model: NemoSpeechModel, *, diarize: bool = False
+) -> list[Segment]:
+    cmd = nemo_command(wav, cfg, model, diarize=diarize)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    except OSError as exc:
+        raise AsrError(f"failed to start Nemo-Speech runtime {model.binary!r}: {exc}") from exc
+    if proc.returncode != 0:
+        detail = proc.stderr.strip() or proc.stdout.strip()
+        raise AsrError(f"Nemo-Speech failed ({proc.returncode}): {detail[-1000:]}")
+    try:
+        payload: Any = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise AsrError(f"Nemo-Speech returned invalid JSON: {exc}") from exc
+    return segments_from_nemo(payload, cfg)
 
 
 def split_by_words(seg: Any, max_chars: int, max_duration: float) -> list[Segment]:
@@ -150,7 +326,14 @@ def split_proportional(seg: Any, max_chars: int, max_duration: float) -> list[Se
     return out
 
 
-def transcribe(wav: Path, cfg: Config, model: Any = None) -> list[Segment]:
+def transcribe(
+    wav: Path, cfg: Config, model: Any = None, *, diarize: bool = False
+) -> list[Segment]:
+    if cfg.asr_backend == "nemo-speech":
+        nemo_model = model if isinstance(model, NemoSpeechModel) else _load_nemo_model(cfg)
+        return _transcribe_nemo(wav, cfg, nemo_model, diarize=diarize)
+    if cfg.asr_backend != "whisper":
+        raise AsrError(f"unknown ASR backend {cfg.asr_backend!r}; use whisper or nemo-speech")
     model = model or load_model(cfg)
     audio = read_wav(wav)
     use_words = cfg.word_timestamps
