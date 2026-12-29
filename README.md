@@ -42,13 +42,24 @@ transcriber asr interview.mp4
 Relative media paths resolve under `PROJECT_DIR`. A model name such as `small`
 or `large-v3` downloads weights on first use. For offline use, set `ASR_MODEL`
 to a local CTranslate2 model directory. Both `ASR_MODEL` and `--model` resolve
-relative paths under `MODELS_DIR`. For example, `ASR_MODEL=kotoba-whisper-v2.0-faster`
-loads `MODELS_DIR/kotoba-whisper-v2.0-faster`. Absolute paths also work.
+relative paths under `MODELS_DIR`. For example,
+`ASR_MODEL=kotoba-whisper-v2.0-faster/binaries` loads
+`MODELS_DIR/kotoba-whisper-v2.0-faster/binaries`. Absolute paths also work.
 
-The model directory is flat: single-file GGUF or SafeTensors weights live
-directly under `MODELS_DIR`, while multi-file formats that require config or
-tokenizer siblings (for example CTranslate2 and Transformers directories) use
-one leaf directory each.
+Each model is self-contained under `MODELS_DIR/<name>/`:
+
+```text
+<name>/
+  binaries/     GGUF/SafeTensors weights, or files required by the loader
+  README.md
+  LICENSE
+  profiles/     model-specific env and runtime profiles
+```
+
+Shared audio cache and HF state stay at `MODELS_DIR/cache` and
+`MODELS_DIR/hf`. Single-file GGUF/SafeTensors weights live directly in the
+model's `binaries/`; formats that require sibling config or tokenizer files
+keep those files together in that same `binaries/` directory.
 
 For a smaller installation, use `uv sync --locked` for transcription alone.
 Add `--extra cuda12` for CUDA 12 libraries or `--extra diarize` for speaker
@@ -79,12 +90,12 @@ Example profile:
 MODELS_DIR=/path/to/models/transcriber
 PROJECT_DIR=/path/to/media
 ASR_BACKEND=nemo-speech
-ASR_MODEL=NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-IQ4_NL.gguf
+ASR_MODEL=nemotron-3.5-transcribe/binaries/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-IQ4_NL.gguf
 ASR_LANGUAGE=ja
 ASR_DEVICE=cuda
 ASR_DEVICE_INDEX=0
 NEMO_SPEECH_BIN=nemo-speech
-NEMO_SPEECH_CONFIG=profiles/nemotron-3.5-transcribe-iq4_nl.yaml
+NEMO_SPEECH_CONFIG=nemotron-3.5-transcribe/profiles/nemotron-3.5-transcribe-iq4_nl.yaml
 NEMO_SPEECH_DFLASH=
 NEMO_SPEECH_INSTRUCTION=
 ```
