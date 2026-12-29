@@ -23,7 +23,7 @@ cp .env.example .env
 
 Edit `.env` before the first run. Set `PROJECT_DIR` to your media directory and
 `MODELS_DIR` to a writable directory for models and cached audio. The example
-uses Japanese and CUDA. For an English recording on a CPU, start with these settings.
+uses English and CUDA. For an English recording on a CPU, start with these settings.
 
 ```dotenv
 PROJECT_DIR=/path/to/media
@@ -38,6 +38,9 @@ DIARIZATION_DEVICE=cpu
 ```sh
 transcriber asr interview.mp4
 ```
+
+The default ASR language is `en`; set `ASR_LANGUAGE` in `.env` or pass
+`--language <code>` on the command line to override it per run.
 
 Relative media paths resolve under `PROJECT_DIR`. A model name such as `small`
 or `large-v3` downloads weights on first use. For offline use, set `ASR_MODEL`
@@ -93,7 +96,7 @@ MODELS_DIR=/path/to/models/transcriber
 PROJECT_DIR=/path/to/media
 ASR_BACKEND=nemo-speech
 ASR_MODEL=nemotron-3.5-transcribe/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-IQ4_NL.gguf
-ASR_LANGUAGE=ja
+ASR_LANGUAGE=en
 ASR_DEVICE=cuda
 ASR_DEVICE_INDEX=0
 NEMO_SPEECH_BIN=nemo-speech

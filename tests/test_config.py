@@ -27,6 +27,15 @@ def test_absolute_model_and_size_name(tmp_path: Path, monkeypatch: pytest.Monkey
     assert load_config(tmp_path / "unused.env").asr_model == "owner/model"
 
 
+def test_language_defaults_to_en_and_env_overrides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ASR_LANGUAGE", raising=False)
+    assert load_config(tmp_path / "unused.env").language == "en"
+    monkeypatch.setenv("ASR_LANGUAGE", "ja")
+    assert load_config(tmp_path / "unused.env").language == "ja"
+
+
 def test_nemo_backend_resolves_model_and_runtime_options(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

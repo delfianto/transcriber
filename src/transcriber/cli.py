@@ -37,7 +37,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--language", help="ASR language (default from .env)")
+    common.add_argument("--language", help="ASR language (default: en or ASR_LANGUAGE from .env)")
     common.add_argument("--model", help="model path or Whisper size (default from .env)")
     common.add_argument("--out-dir", help="output directory (default from .env)")
     common.add_argument("--suffix", help="output suffix, e.g. .ja (default: .<language>)")
