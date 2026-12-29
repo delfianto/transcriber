@@ -43,23 +43,25 @@ Relative media paths resolve under `PROJECT_DIR`. A model name such as `small`
 or `large-v3` downloads weights on first use. For offline use, set `ASR_MODEL`
 to a local CTranslate2 model directory. Both `ASR_MODEL` and `--model` resolve
 relative paths under `MODELS_DIR`. For example,
-`ASR_MODEL=kotoba-whisper-v2.0-faster/binaries` loads
-`MODELS_DIR/kotoba-whisper-v2.0-faster/binaries`. Absolute paths also work.
+`ASR_MODEL=kotoba-whisper-v2.0-faster` loads
+`MODELS_DIR/kotoba-whisper-v2.0-faster`. Absolute paths also work.
 
 Each model is self-contained under `MODELS_DIR/<name>/`:
 
 ```text
 <name>/
-  binaries/     GGUF/SafeTensors weights, or files required by the loader
+  <weights>       GGUF/SafeTensors weights and any loader-required
+                  config/tokenizer files
   README.md
   LICENSE
-  profiles/     model-specific env and runtime profiles
+  <profile files> model-specific env and runtime engine profiles
+  <engine>/       optional bundled runtime executables, e.g. nemo-speech/
 ```
 
 Shared audio cache and HF state stay at `MODELS_DIR/cache` and
-`MODELS_DIR/hf`. Single-file GGUF/SafeTensors weights live directly in the
-model's `binaries/`; formats that require sibling config or tokenizer files
-keep those files together in that same `binaries/` directory.
+`MODELS_DIR/hf`. Weights, profiles, README and LICENSE sit directly in the
+model folder; only a special executable runtime gets its own subfolder, such
+as `nemotron-3.5-transcribe/nemo-speech/`.
 
 For a smaller installation, use `uv sync --locked` for transcription alone.
 Add `--extra cuda12` for CUDA 12 libraries or `--extra diarize` for speaker
@@ -68,9 +70,10 @@ diarization. Include every extra you want to keep each time you run `uv sync`.
 ## NeMo-Speech speech-LLM backend
 
 Set `ASR_BACKEND=nemo-speech` to run an NVIDIA NeMo-Speech.cpp speech-LLM model
-(such as Nemotron 3.5 Transcribe) instead of faster-whisper. The runtime binary
-must be installed separately; `NEMO_SPEECH_BIN` names it on `PATH` or gives its
-path.
+(such as Nemotron 3.5 Transcribe) instead of faster-whisper. The runtime can
+be bundled inside the model folder (for example
+`nemotron-3.5-transcribe/nemo-speech/`); `NEMO_SPEECH_BIN` names it on `PATH`
+or gives its path.
 
 For speech-LLM models, `ASR_MODEL` points at the decoder GGUF file. Its encoder
 GGUF must sit in the same directory with the filename embedded in the decoder
@@ -90,12 +93,12 @@ Example profile:
 MODELS_DIR=/path/to/models/transcriber
 PROJECT_DIR=/path/to/media
 ASR_BACKEND=nemo-speech
-ASR_MODEL=nemotron-3.5-transcribe/binaries/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-IQ4_NL.gguf
+ASR_MODEL=nemotron-3.5-transcribe/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-IQ4_NL.gguf
 ASR_LANGUAGE=ja
 ASR_DEVICE=cuda
 ASR_DEVICE_INDEX=0
 NEMO_SPEECH_BIN=nemo-speech
-NEMO_SPEECH_CONFIG=nemotron-3.5-transcribe/profiles/nemotron-3.5-transcribe-iq4_nl.yaml
+NEMO_SPEECH_CONFIG=nemotron-3.5-transcribe/nemotron-3.5-transcribe-iq4_nl.yaml
 NEMO_SPEECH_DFLASH=
 NEMO_SPEECH_INSTRUCTION=
 ```
