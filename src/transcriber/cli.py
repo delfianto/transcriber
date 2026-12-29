@@ -6,12 +6,13 @@ import argparse
 import json
 import shutil
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from . import __version__
 from . import diarize as diarizer
 from .asr import AsrError, load_model, transcribe
-from .config import Config, load_config
+from .config import Config, ConfigError, load_config, resolve_model
 from .media import MediaError, MediaInfo, extract_audio, probe
 from .models import Segment
 from .postprocess import filter_segments, merge_close
@@ -32,14 +33,14 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="transcriber",
         description="Transcribe audio and video with optional speaker labels.",
     )
-    parser.add_argument("--env", help="path to .env (default: repo root .env)")
+    parser.add_argument("--config", help="path to config.toml (default: repo root config.toml)")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
 
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--language", help="ASR language (default: en or ASR_LANGUAGE from .env)")
-    common.add_argument("--model", help="model path or Whisper size (default from .env)")
-    common.add_argument("--out-dir", help="output directory (default from .env)")
+    common.add_argument("--language", help="ASR language (default: en or config.toml)")
+    common.add_argument("--model", help="model path or Whisper size (default from config)")
+    common.add_argument("--out-dir", help="output directory (default from config)")
     common.add_argument("--suffix", help="output suffix, e.g. .ja (default: .<language>)")
     common.add_argument("--line-width", type=int, help="SRT wrap width")
     common.add_argument(
@@ -76,17 +77,14 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _apply_overrides(cfg: Config, args: argparse.Namespace) -> Config:
-    import os
-
-    if getattr(args, "language", None):
-        os.environ["ASR_LANGUAGE"] = args.language
-    if getattr(args, "model", None):
-        os.environ["ASR_MODEL"] = args.model
-    if getattr(args, "out_dir", None):
-        os.environ["OUTPUT_DIR"] = args.out_dir
     if args.command == "doctor":
         return cfg
-    return load_config(args.env)
+    language = args.language if getattr(args, "language", None) else cfg.language
+    model = (
+        resolve_model(args.model, cfg.models_dir) if getattr(args, "model", None) else cfg.asr_model
+    )
+    out_dir = Path(args.out_dir).expanduser() if getattr(args, "out_dir", None) else cfg.output_dir
+    return replace(cfg, language=language, asr_model=model, output_dir=out_dir)
 
 
 def _prepare(args: argparse.Namespace, cfg: Config) -> tuple[Path, MediaInfo, Path]:
@@ -224,10 +222,10 @@ def _cmd_doctor(_args: argparse.Namespace, cfg: Config) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
-    cfg = load_config(args.env)
     try:
+        cfg = load_config(args.config)
         return args.func(args, cfg)
-    except (MediaError, AsrError, diarizer.DiarizationError) as exc:
+    except (ConfigError, MediaError, AsrError, diarizer.DiarizationError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

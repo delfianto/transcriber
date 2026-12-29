@@ -18,7 +18,7 @@ magic**, **honest output** (drop hallucinations, never invent dialogue).
 
 ```
 src/transcriber/
-├── config.py     # .env → frozen dataclass Config (single source of truth)
+├── config.py     # config.toml → frozen dataclass Config (single source of truth)
 ├── media.py      # ffprobe + cached wav extraction
 ├── asr.py        # faster-whisper + Nemo-Speech wrapper, CUDA preload, cue splitting
 ├── diarize.py    # optional pyannote, speaker assignment (lazy imports)
@@ -33,7 +33,7 @@ tests/            # pytest, must run without GPU/network
 
 ```sh
 uv sync --all-extras        # core + cuda12 wheels + pyannote
-cp .env.example .env        # adjust PROJECT_DIR / MODELS_DIR
+cp config.example.toml config.toml  # adjust project_dir / models_dir
 ```
 
 `uv sync` is exact: it removes extras you do not pass. Always use `--all-extras`
@@ -67,8 +67,8 @@ step unless the repository is ever recreated as SHA-1.
 - Heavy or optional dependencies (`torch`, `pyannote`, `faster_whisper`) are imported
   lazily inside the function that needs them — importing the package must stay cheap.
 - All behaviour that depends on machine layout is a `Config` field. **Never hardcode
-  paths, model names, device indices or languages.** Add a variable to
-  `.env.example` and a default in `config.py`.
+  paths, model names, device indices or languages.** Add a key to
+  `config.example.toml` and a default in `config.py`.
 - Errors: raise `MediaError` / `AsrError` / `DiarizationError`; `cli.main` converts them
   to exit code 2 with a concise message.
 - Output: SRT + JSON; cues max two lines (`SRT_LINE_WIDTH`), no overlapping cues.
@@ -76,17 +76,17 @@ step unless the repository is ever recreated as SHA-1.
 
 ## Environment and secrets
 
-- `.env` is git-ignored and machine-specific. Never commit it.
-- `HF_TOKEN` may be provided via `.env`; otherwise fall back to
-  `~/.cache/huggingface/token`.
-- Model files live under `MODELS_DIR`; caches under `CACHE_DIR`; nothing writable inside
-  the repo except `.venv`.
+- `config.toml` is git-ignored and machine-specific. Never commit it.
+- `[diarization] hf_token` may be provided in `config.toml`; otherwise fall
+  back to `~/.cache/huggingface/token`.
+- Model files live under `models_dir`; caches under `cache_dir`; nothing writable
+  inside the repo except `.venv`.
 
 ## Adding a backend
 
 1. Define the interface you need (segments, turns) — keep it small.
 2. Add lazy import + explicit error if the optional extra is missing.
-3. Wire it through `Config` (enable flag, model id/device) and `.env.example`.
+3. Wire it through `Config` (enable flag, model id/device) and `config.example.toml`.
 4. Add a test for parsing/assignment logic; do not test the model itself.
 
 ## CLI contract
@@ -98,8 +98,8 @@ transcriber asr MEDIA               # SRT + JSON
 transcriber diarize MEDIA           # .turns.json
 ```
 
-Relative media paths resolve against `PROJECT_DIR`. `--model`, `--language`,
-`--out-dir`, `--suffix` override `.env` for one invocation only.
+Relative media paths resolve against `project_dir`. `--model`, `--language`,
+`--out-dir`, `--suffix` override `config.toml` for one invocation only.
 
 ## Commit style
 

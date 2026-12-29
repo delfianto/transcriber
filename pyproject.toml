@@ -14,7 +14,7 @@ dependencies = [
     "numpy>=2.2.6; python_version == '3.10'",
     "numpy>=2.4.6; python_version == '3.11'",
     "numpy>=2.5.5; python_version >= '3.12'",
-    "python-dotenv>=1.2.4",
+    "tomli>=2.0 ; python_full_version < '3.11'",
 ]
 
 [project.optional-dependencies]
@@ -41,7 +41,7 @@ dev = [
 transcriber = "transcriber.cli:main"
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/uv.toml", "/.envrc", "/.env", "/.venv*"]
+exclude = ["/uv.toml", "/.envrc", "/.env", "/config.toml", "/.venv*"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/transcriber"]

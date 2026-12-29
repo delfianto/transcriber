@@ -23,7 +23,7 @@ def test_nemo_command_maps_config_and_overrides(
     monkeypatch.setenv("ASR_LANGUAGE", "ja")
     monkeypatch.setenv("ASR_DEVICE", "cuda")
     monkeypatch.setenv("ASR_DEVICE_INDEX", "1")
-    cfg = load_config(tmp_path / "unused.env")
+    cfg = load_config(tmp_path / "unused.toml")
     cmd = nemo_command(
         Path("/tmp/sample.wav"),
         cfg,
@@ -57,7 +57,7 @@ def test_segments_from_nemo_groups_words_speakers_and_punctuation(
 ) -> None:
     monkeypatch.setenv("ASR_SPLIT_MAX_CHARS", "20")
     monkeypatch.setenv("ASR_SPLIT_MAX_DURATION", "7")
-    cfg = load_config(tmp_path / "unused.env")
+    cfg = load_config(tmp_path / "unused.toml")
     payload = {
         "text": "Hello world. How are you?",
         "duration": 3.0,
@@ -82,7 +82,7 @@ def test_segments_from_nemo_falls_back_to_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("ASR_SPLIT_MAX_CHARS", "20")
-    cfg = load_config(tmp_path / "unused.env")
+    cfg = load_config(tmp_path / "unused.toml")
     segments = segments_from_nemo({"text": "  hello  ", "duration": 2.5, "words": []}, cfg)
     assert [(s.start, s.end, s.text) for s in segments] == [(0.0, 2.5, "hello")]
 
@@ -93,7 +93,7 @@ def test_transcribe_uses_nemo_runtime_output(
     monkeypatch.setenv("ASR_BACKEND", "nemo-speech")
     monkeypatch.setenv("ASR_MODEL", str(tmp_path / "decoder.gguf"))
     monkeypatch.setenv("MODELS_DIR", str(tmp_path))
-    cfg = load_config(tmp_path / "unused.env")
+    cfg = load_config(tmp_path / "unused.toml")
     captured: dict[str, list[str]] = {}
 
     class Done:

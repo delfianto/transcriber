@@ -1,0 +1,64 @@
+# Copy to config.toml and adjust for your machine.
+
+[paths]
+# Media directory; relative media paths resolve here.
+project_dir = "/path/to/media"
+# Optional output directory; defaults to project_dir.
+# output_dir = "/path/to/output"
+# Root for locally stored models. Each model lives under <models_dir>/<name>/
+# with weights, profiles, README.md and LICENSE directly in the folder.
+models_dir = "/path/to/models/transcriber"
+# Optional extracted-wav cache directory; defaults to models_dir/cache.
+# cache_dir = ""
+# Optional Hugging Face home; defaults to models_dir/hf.
+# hf_home = ""
+ffmpeg = "ffmpeg"
+ffprobe = "ffprobe"
+
+[asr]
+# "whisper" (faster-whisper) or "nemo-speech" (NeMo-Speech.cpp runtime).
+backend = "whisper"
+# Local model path under models_dir, a Whisper size, or an absolute path.
+# For nemo-speech this is the decoder GGUF; its encoder GGUF sits beside it.
+model = "large-v3"
+# Default ASR language; override per run with --language.
+language = "en"
+device = "cuda"
+device_index = 0
+compute_type = "int8_float16"
+beam_size = 5
+vad = true
+no_speech_threshold = 0.6
+compression_ratio_threshold = 2.4
+log_prob_threshold = -1.0
+word_timestamps = true
+split_max_chars = 42
+split_max_duration = 7.0
+
+[nemo_speech]
+# Runtime binary name on PATH or an absolute path.
+binary = "nemo-speech"
+# Optional NeMo-Speech YAML engine profile; relative paths resolve under models_dir.
+config = ""
+# Optional DFlash2 draft GGUF; relative paths resolve under models_dir.
+# DFlash2 needs the batched CUDA path with all experts on the GPU.
+dflash = ""
+# Optional instruction prompt sent with the audio.
+instruction = ""
+
+[diarization]
+# Requires the "diarize" extra; ignored when using native nemo-speech diarization.
+enabled = false
+model = "pyannote/speaker-diarization-3.1"
+device = "cuda"
+labels_in_srt = false
+# Optional Hugging Face token; falls back to ~/.cache/huggingface/token.
+# hf_token = ""
+
+[output]
+# Optional suffix; defaults to ".<language>", e.g. ".en".
+suffix = ""
+line_width = 46
+crlf = true
+bom = false
+cache_audio = true
