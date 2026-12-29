@@ -55,13 +55,12 @@ Each model is self-contained under `MODELS_DIR/<name>/`:
   README.md
   LICENSE
   <profile files> model-specific env and runtime engine profiles
-  <engine>/       optional bundled runtime executables, e.g. nemo-speech/
 ```
 
 Shared audio cache and HF state stay at `MODELS_DIR/cache` and
 `MODELS_DIR/hf`. Weights, profiles, README and LICENSE sit directly in the
-model folder; only a special executable runtime gets its own subfolder, such
-as `nemotron-3.5-transcribe/nemo-speech/`.
+model folder. Specialized runtimes such as NeMo-Speech are installed
+separately (for example via an Arch package).
 
 For a smaller installation, use `uv sync --locked` for transcription alone.
 Add `--extra cuda12` for CUDA 12 libraries or `--extra diarize` for speaker
@@ -70,10 +69,10 @@ diarization. Include every extra you want to keep each time you run `uv sync`.
 ## NeMo-Speech speech-LLM backend
 
 Set `ASR_BACKEND=nemo-speech` to run an NVIDIA NeMo-Speech.cpp speech-LLM model
-(such as Nemotron 3.5 Transcribe) instead of faster-whisper. The runtime can
-be bundled inside the model folder (for example
-`nemotron-3.5-transcribe/nemo-speech/`); `NEMO_SPEECH_BIN` names it on `PATH`
-or gives its path.
+(such as Nemotron 3.5 Transcribe) instead of faster-whisper. Install the
+NeMo-Speech.cpp runtime separately (for example from an Arch package that
+provides `nemo-speech` on `PATH`); `NEMO_SPEECH_BIN` names it on `PATH` or
+gives its path.
 
 For speech-LLM models, `ASR_MODEL` points at the decoder GGUF file. Its encoder
 GGUF must sit in the same directory with the filename embedded in the decoder

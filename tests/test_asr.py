@@ -27,11 +27,11 @@ def test_nemo_command_maps_config_and_overrides(
     cmd = nemo_command(
         Path("/tmp/sample.wav"),
         cfg,
-        NemoSpeechModel(binary="/opt/nemo/bin/nemo-speech"),
+        NemoSpeechModel(binary="/usr/bin/nemo-speech"),
         diarize=True,
     )
     assert cmd == [
-        "/opt/nemo/bin/nemo-speech",
+        "/usr/bin/nemo-speech",
         "transcribe",
         "/tmp/sample.wav",
         "--model",

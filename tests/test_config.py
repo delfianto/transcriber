@@ -37,7 +37,7 @@ def test_nemo_backend_resolves_model_and_runtime_options(
     monkeypatch.setenv("MODELS_DIR", str(root))
     monkeypatch.setenv("ASR_BACKEND", "nemo-speech")
     monkeypatch.setenv("ASR_MODEL", "nemotron/decoder.gguf")
-    monkeypatch.setenv("NEMO_SPEECH_BIN", "/opt/nemo-speech/bin/nemo-speech")
+    monkeypatch.setenv("NEMO_SPEECH_BIN", "/usr/bin/nemo-speech")
     monkeypatch.setenv("NEMO_SPEECH_CONFIG", "nemotron/nemotron.yaml")
     monkeypatch.setenv("NEMO_SPEECH_DFLASH", "nemotron/dflash.gguf")
     monkeypatch.setenv("NEMO_SPEECH_INSTRUCTION", "Transcribe verbatim.")
@@ -45,7 +45,7 @@ def test_nemo_backend_resolves_model_and_runtime_options(
     assert cfg.asr_backend == "nemo-speech"
     assert cfg.asr_model == str(model)
     assert cfg.asr_is_local
-    assert cfg.nemo_speech_bin == "/opt/nemo-speech/bin/nemo-speech"
+    assert cfg.nemo_speech_bin == "/usr/bin/nemo-speech"
     assert cfg.nemo_speech_config == str(root / "nemotron" / "nemotron.yaml")
     assert cfg.nemo_speech_dflash == str(root / "nemotron" / "dflash.gguf")
     assert cfg.nemo_speech_instruction == "Transcribe verbatim."
