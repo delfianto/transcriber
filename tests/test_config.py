@@ -148,6 +148,33 @@ cache_audio = false
     cfg = load_config(config)
     assert cfg.project_dir == tmp_path / "media"
     assert cfg.models_dir == models
+    assert cfg.input_formats == (
+        "wav",
+        "mp3",
+        "flac",
+        "m4a",
+        "aac",
+        "ogg",
+        "opus",
+        "wma",
+        "aiff",
+        "aif",
+        "amr",
+        "mp4",
+        "mkv",
+        "mov",
+        "webm",
+        "avi",
+        "m4v",
+        "mpg",
+        "mpeg",
+        "ts",
+        "mts",
+        "m2ts",
+        "wmv",
+        "flv",
+        "3gp",
+    )
     assert cfg.asr_backend == "nemo-speech"
     assert cfg.asr_model == str(models / "nemotron" / "decoder.gguf")
     assert cfg.language == "fr"
@@ -192,3 +219,22 @@ def test_config_rejects_unknown_or_wrong_typed_keys(tmp_path: Path) -> None:
     wrong.write_text("[asr]\ndevice_index = 'zero'\n")
     with pytest.raises(ConfigError, match="must be an integer"):
         load_config(wrong)
+
+
+def test_input_formats_are_sanitized_and_validated(tmp_path: Path) -> None:
+    config = tmp_path / "formats.toml"
+    config.write_text('[input]\nformats = [" .MP3 ", "mp4", "mp3", ".WAV", "3gp"]\n')
+    cfg = load_config(config)
+    assert cfg.input_formats == ("mp3", "mp4", "wav", "3gp")
+
+    config.write_text('[input]\nformats = ["mp3", "../evil"]\n')
+    with pytest.raises(ConfigError, match="invalid format entry"):
+        load_config(config)
+
+    config.write_text("[input]\nformats = []\n")
+    with pytest.raises(ConfigError, match="must not be empty"):
+        load_config(config)
+
+    config.write_text("[input]\nformats = [1, 2]\n")
+    with pytest.raises(ConfigError, match="must be a list of strings"):
+        load_config(config)

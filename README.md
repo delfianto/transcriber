@@ -163,6 +163,14 @@ uppercase (`PROJECT_DIR`, `MODELS_DIR`, `ASR_LANGUAGE`, etc.) still override
 - `[paths] cache_dir` defaults to `models_dir/cache`. Transcriber reuses
   extracted 16 kHz mono WAV files when the source path, size and modification
   time match. Pass `--no-cache` to extract the audio again.
+- `[input] formats` limits accepted input extensions to common audio and
+  video formats (`wav`, `mp3`, `flac`, `m4a`, `aac`, `ogg`, `opus`, `wma`,
+  `aiff`, `aif`, `amr`, `mp4`, `mkv`, `mov`, `webm`, `avi`, `m4v`, `mpg`,
+  `mpeg`, `ts`, `mts`, `m2ts`, `wmv`, `flv`, `3gp` by default). Entries are
+  lowercased, stripped of whitespace and leading dots, required to be
+  alphanumeric extensions, deduplicated, and capped at 32 entries. Files with
+  other extensions are rejected before `ffprobe`/`ffmpeg` run. Audio-only
+  files are accepted; `ffprobe` verifies that the input has an audio stream.
 - `[asr] split_max_chars` and `split_max_duration` control long subtitle cues.
   Use `--line-width` to change wrapping and `--merge-gap` to join nearby
   segments.

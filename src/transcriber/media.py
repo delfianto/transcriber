@@ -4,16 +4,81 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import subprocess
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 MIN_WAV_BYTES = 1024
+MAX_FORMATS = 32
+DEFAULT_MEDIA_FORMATS: tuple[str, ...] = (
+    # audio
+    "wav",
+    "mp3",
+    "flac",
+    "m4a",
+    "aac",
+    "ogg",
+    "opus",
+    "wma",
+    "aiff",
+    "aif",
+    "amr",
+    # video
+    "mp4",
+    "mkv",
+    "mov",
+    "webm",
+    "avi",
+    "m4v",
+    "mpg",
+    "mpeg",
+    "ts",
+    "mts",
+    "m2ts",
+    "wmv",
+    "flv",
+    "3gp",
+)
+_FORMAT_RE = re.compile(r"^[a-z0-9]{1,10}$")
 
 
 class MediaError(RuntimeError):
     pass
+
+
+def normalize_formats(values: Sequence[str]) -> tuple[str, ...]:
+    """Lowercase, strip leading dots/whitespace, validate and deduplicate formats."""
+
+    normalized: list[str] = []
+    for raw in values:
+        value = raw.strip().lower().lstrip(".")
+        if not value:
+            raise ValueError("format entries must not be empty")
+        if not _FORMAT_RE.fullmatch(value):
+            raise ValueError(f"invalid format entry {raw!r}; use alphanumeric extensions only")
+        if value not in normalized:
+            normalized.append(value)
+    if not normalized:
+        raise ValueError("formats list must not be empty")
+    if len(normalized) > MAX_FORMATS:
+        raise ValueError(f"formats list may contain at most {MAX_FORMATS} entries")
+    return tuple(normalized)
+
+
+def validate_media_format(media: Path, formats: Collection[str]) -> str:
+    """Return the normalized extension if it is in the allowed format list."""
+
+    suffix = media.suffix.lower().lstrip(".")
+    if not suffix:
+        supported = ", ".join(sorted(formats))
+        raise MediaError(f"input file has no extension; supported formats: {supported}")
+    if suffix not in formats:
+        supported = ", ".join(sorted(formats))
+        raise MediaError(f"unsupported input format '.{suffix}'; supported formats: {supported}")
+    return suffix
 
 
 @dataclass(frozen=True)

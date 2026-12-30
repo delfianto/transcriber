@@ -13,7 +13,7 @@ from . import __version__
 from . import diarize as diarizer
 from .asr import AsrError, load_model, transcribe
 from .config import Config, ConfigError, load_config, resolve_model
-from .media import MediaError, MediaInfo, extract_audio, probe
+from .media import MediaError, MediaInfo, extract_audio, probe, validate_media_format
 from .models import Segment
 from .postprocess import filter_segments, merge_close
 from .srt import write_srt
@@ -89,6 +89,9 @@ def _apply_overrides(cfg: Config, args: argparse.Namespace) -> Config:
 
 def _prepare(args: argparse.Namespace, cfg: Config) -> tuple[Path, MediaInfo, Path]:
     media = _resolve_media(args.media, cfg)
+    if not media.is_file():
+        raise MediaError(f"not a file: {media}")
+    validate_media_format(media, cfg.input_formats)
     info = probe(media, cfg.ffprobe)
     if not info.has_audio:
         raise MediaError(f"no audio stream in {media}")

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+from .media import DEFAULT_MEDIA_FORMATS, normalize_formats
+
 try:
     import tomllib
 except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
@@ -137,6 +139,16 @@ def _float(table: dict[str, Any], key: str, default: float, section: str) -> flo
     return float(value)
 
 
+def _str_list(table: dict[str, Any], key: str, default: list[str], section: str) -> list[str]:
+    value: Any = table.get(key, default)
+    if not isinstance(value, list):
+        raise ConfigError(f"[{section}] {key} must be a list of strings")
+    items = cast("list[Any]", value)
+    if not all(isinstance(item, str) for item in items):
+        raise ConfigError(f"[{section}] {key} must be a list of strings")
+    return cast("list[str]", items)
+
+
 def _read_config(path: Path) -> dict[str, Any]:
     if not path.is_file():
         return {}
@@ -147,7 +159,7 @@ def _read_config(path: Path) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ConfigError(f"top level of {path} must be a TOML table")
     data = cast("dict[str, Any]", raw)
-    sections = {"paths", "asr", "nemo_speech", "diarization", "output"}
+    sections = {"paths", "input", "asr", "nemo_speech", "diarization", "output"}
     unknown = sorted(set(data) - sections)
     if unknown:
         raise ConfigError(f"unknown top-level key(s) in {path}: {', '.join(unknown)}")
@@ -160,6 +172,7 @@ class Config:
     output_dir: Path
     models_dir: Path
     hf_home: Path
+    input_formats: tuple[str, ...]
 
     asr_backend: str
     asr_model: str
@@ -215,6 +228,7 @@ class Config:
             ("output_dir", self.output_dir),
             ("models_dir", self.models_dir),
             ("hf_home", self.hf_home),
+            ("input_formats", ", ".join(self.input_formats)),
             ("asr_backend", self.asr_backend),
             ("asr_model", self.asr_model),
             ("asr_local", self.asr_is_local),
@@ -256,6 +270,13 @@ def load_config(config_file: str | Path | None = None) -> Config:
             "ffprobe",
         },
     )
+    input_cfg = _table(data, "input", {"formats"})
+    try:
+        input_formats = normalize_formats(
+            _str_list(input_cfg, "formats", list(DEFAULT_MEDIA_FORMATS), "input")
+        )
+    except ValueError as exc:
+        raise ConfigError(f"[input] formats: {exc}") from exc
     asr = _table(
         data,
         "asr",
@@ -319,6 +340,7 @@ def load_config(config_file: str | Path | None = None) -> Config:
         output_dir=output_dir,
         models_dir=models_dir,
         hf_home=hf_home,
+        input_formats=input_formats,
         asr_backend=asr_backend,
         asr_model=resolve_model(asr_model_raw, models_dir),
         nemo_speech_bin=_env_str(
