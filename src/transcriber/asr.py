@@ -7,6 +7,7 @@ import json
 import math
 import shutil
 import subprocess
+import tempfile
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -120,6 +121,7 @@ PUNCT = "。、．，！？!?…」』"
 WAV_CHANNELS = 1
 WAV_SAMPLE_WIDTH = 2
 MAX_CUE_FACTOR = 2.0
+NEMO_MAX_CHUNK_SECONDS = 25 * 60
 
 
 def nemo_command(
@@ -275,7 +277,24 @@ def segments_from_nemo(payload: Any, cfg: Config) -> list[Segment]:
     return segments
 
 
-def _transcribe_nemo(
+def plan_audio_chunks(
+    duration: float, max_seconds: float = NEMO_MAX_CHUNK_SECONDS
+) -> list[tuple[float, float]]:
+    """Split a recording into balanced chunks no longer than max_seconds."""
+
+    if duration <= 0:
+        return [(0.0, 0.0)]
+    if max_seconds <= 0:
+        raise ValueError("max_seconds must be positive")
+    count = max(1, math.ceil(duration / max_seconds))
+    step = duration / count
+    return [
+        (index * step, duration if index == count - 1 else (index + 1) * step)
+        for index in range(count)
+    ]
+
+
+def _run_nemo_chunk(
     wav: Path, cfg: Config, model: NemoSpeechModel, *, diarize: bool = False
 ) -> list[Segment]:
     cmd = nemo_command(wav, cfg, model, diarize=diarize)
@@ -291,6 +310,56 @@ def _transcribe_nemo(
     except json.JSONDecodeError as exc:
         raise AsrError(f"Nemo-Speech returned invalid JSON: {exc}") from exc
     return segments_from_nemo(payload, cfg)
+
+
+def _write_wav_chunk(source: wave.Wave_read, path: Path, start_frame: int, end_frame: int) -> None:
+    source.setpos(start_frame)
+    frames = source.readframes(end_frame - start_frame)
+    with wave.open(str(path), "wb") as target:
+        target.setnchannels(source.getnchannels())
+        target.setsampwidth(source.getsampwidth())
+        target.setframerate(source.getframerate())
+        target.writeframes(frames)
+
+
+def _transcribe_nemo(
+    wav: Path, cfg: Config, model: NemoSpeechModel, *, diarize: bool = False
+) -> list[Segment]:
+    try:
+        with wave.open(str(wav), "rb") as source:
+            frame_rate = source.getframerate()
+            total_frames = source.getnframes()
+    except (OSError, wave.Error) as exc:
+        raise AsrError(f"failed to read WAV input {wav}: {exc}") from exc
+    if frame_rate <= 0:
+        raise AsrError(f"invalid WAV frame rate in {wav}")
+    duration = total_frames / frame_rate
+    ranges = plan_audio_chunks(duration, NEMO_MAX_CHUNK_SECONDS)
+    if len(ranges) == 1:
+        return _run_nemo_chunk(wav, cfg, model, diarize=diarize)
+
+    segments: list[Segment] = []
+    with (
+        tempfile.TemporaryDirectory(prefix="transcriber-nemo-") as tmp,
+        wave.open(str(wav), "rb") as source,
+    ):
+        for index, (start_s, end_s) in enumerate(ranges):
+            start_frame = round(start_s * frame_rate)
+            end_frame = total_frames if index == len(ranges) - 1 else round(end_s * frame_rate)
+            chunk_path = Path(tmp) / f"chunk-{index:03d}.wav"
+            _write_wav_chunk(source, chunk_path, start_frame, end_frame)
+            try:
+                chunk_segments = _run_nemo_chunk(chunk_path, cfg, model, diarize=diarize)
+            except AsrError as exc:
+                raise AsrError(
+                    f"Nemo-Speech chunk {index + 1}/{len(ranges)} failed: {exc}"
+                ) from exc
+            offset = start_frame / frame_rate
+            for segment in chunk_segments:
+                segment.start += offset
+                segment.end += offset
+            segments.extend(chunk_segments)
+    return segments
 
 
 def split_by_words(seg: Any, max_chars: int, max_duration: float) -> list[Segment]:

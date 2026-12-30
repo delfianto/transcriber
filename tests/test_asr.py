@@ -1,9 +1,24 @@
+import wave
 from pathlib import Path
 
 import pytest
 
-from transcriber.asr import NemoSpeechModel, nemo_command, segments_from_nemo, transcribe
+from transcriber.asr import (
+    NemoSpeechModel,
+    nemo_command,
+    plan_audio_chunks,
+    segments_from_nemo,
+    transcribe,
+)
 from transcriber.config import load_config
+
+
+def _write_silence_wav(path: Path, seconds: float, rate: int = 16000) -> None:
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(b"\x00\x00" * round(seconds * rate))
 
 
 def test_nemo_command_maps_config_and_overrides(
@@ -109,12 +124,14 @@ def test_transcribe_uses_nemo_runtime_output(
     monkeypatch.setenv("ASR_BACKEND", "nemo-speech")
     monkeypatch.setenv("ASR_MODEL", str(tmp_path / "decoder.gguf"))
     monkeypatch.setenv("MODELS_DIR", str(tmp_path))
+    wav = tmp_path / "sample.wav"
+    _write_silence_wav(wav, 0.5)
     cfg = load_config(tmp_path / "unused.toml")
     captured: dict[str, list[str]] = {}
 
     class Done:
         returncode = 0
-        stdout = '{"text":"hello","duration":1.0,"words":[{"word":"hello","start":0.0,"end":1.0}]}'
+        stdout = '{"text":"hello","duration":1.0,"words":[{"word":"hello","start":0.0,"end":0.5}]}'
         stderr = ""
 
     def fake_run(cmd: list[str], **kwargs: object) -> Done:
@@ -125,9 +142,65 @@ def test_transcribe_uses_nemo_runtime_output(
 
     monkeypatch.setattr("transcriber.asr.subprocess.run", fake_run)
     segments = transcribe(
-        Path("/tmp/sample.wav"),
+        wav,
         cfg,
         NemoSpeechModel(binary="nemo-speech"),
     )
     assert [s.text for s in segments] == ["hello"]
-    assert captured["cmd"][:3] == ["nemo-speech", "transcribe", "/tmp/sample.wav"]
+    assert captured["cmd"][:3] == ["nemo-speech", "transcribe", str(wav)]
+
+
+def test_plan_audio_chunks_balances_long_files() -> None:
+    assert plan_audio_chunks(600.0, 1500.0) == [(0.0, 600.0)]
+    chunks = plan_audio_chunks(8873.0, 1500.0)
+    assert len(chunks) == 6
+    assert chunks[0][0] == 0.0
+    assert chunks[-1][1] == 8873.0
+    assert all(end - start <= 1500.0 for start, end in chunks)
+    assert (
+        max(end - start for start, end in chunks) - min(end - start for start, end in chunks) < 1e-6
+    )
+    short_over = plan_audio_chunks(1501.0, 1500.0)
+    assert len(short_over) == 2
+    assert short_over == [(0.0, 750.5), (750.5, 1501.0)]
+
+
+def test_transcribe_nemo_chunks_long_audio_and_offsets_times(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ASR_BACKEND", "nemo-speech")
+    monkeypatch.setenv("ASR_MODEL", str(tmp_path / "decoder.gguf"))
+    monkeypatch.setenv("MODELS_DIR", str(tmp_path))
+    monkeypatch.setattr("transcriber.asr.NEMO_MAX_CHUNK_SECONDS", 1.0)
+    wav = tmp_path / "long.wav"
+    _write_silence_wav(wav, 2.5)
+    cfg = load_config(tmp_path / "unused.toml")
+    paths: list[Path] = []
+    durations: list[float] = []
+
+    class Done:
+        returncode = 0
+        stdout = '{"text":"hello","duration":0.8,"words":[{"word":"hello","start":0.1,"end":0.2}]}'
+        stderr = ""
+
+    def fake_run(cmd: list[str], **kwargs: object) -> Done:
+        assert kwargs["capture_output"] is True
+        chunk = Path(cmd[2])
+        paths.append(chunk)
+        with wave.open(str(chunk), "rb") as handle:
+            durations.append(handle.getnframes() / handle.getframerate())
+        return Done()
+
+    monkeypatch.setattr("transcriber.asr.subprocess.run", fake_run)
+    segments = transcribe(
+        wav,
+        cfg,
+        NemoSpeechModel(binary="nemo-speech"),
+    )
+    assert len(paths) == 3
+    assert len(set(paths)) == 3
+    assert sum(durations) == pytest.approx(2.5, abs=1e-3)
+    assert all(duration <= 1.0 for duration in durations)
+    assert [round(s.start, 3) for s in segments] == [0.1, 0.933, 1.767]
+    assert [s.text for s in segments] == ["hello", "hello", "hello"]
+    assert all(not path.exists() for path in paths)
