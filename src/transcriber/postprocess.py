@@ -36,7 +36,7 @@ def clean_text(text: str) -> str:
     return text.strip(" .")
 
 
-def is_hallucination(text: str, max_char_ratio: float = 0.35) -> bool:
+def is_hallucination(text: str, max_char_ratio: float = 0.10) -> bool:
     if not text:
         return True
     for pat in HALLUCINATION_PATTERNS:

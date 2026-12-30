@@ -87,6 +87,22 @@ def test_segments_from_nemo_falls_back_to_text(
     assert [(s.start, s.end, s.text) for s in segments] == [(0.0, 2.5, "hello")]
 
 
+def test_segments_from_nemo_falls_back_to_approximate_cues(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ASR_SPLIT_MAX_CHARS", "10")
+    monkeypatch.setenv("ASR_SPLIT_MAX_DURATION", "2.0")
+    cfg = load_config(tmp_path / "unused.toml")
+    text = "あいうえおかきくけこ" * 6
+    segments = segments_from_nemo({"text": text, "duration": 12.0, "words": []}, cfg)
+    assert "".join(s.text for s in segments) == text
+    assert len(segments) > 1
+    assert all(s.end > s.start for s in segments)
+    assert segments[0].start == 0.0
+    assert segments[-1].end == 12.0
+    assert all(len(s.text) <= 10 for s in segments)
+
+
 def test_transcribe_uses_nemo_runtime_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -30,6 +30,18 @@ def test_hallucination_loop():
     assert not is_hallucination("ちょっと待って")
 
 
+def test_hallucination_allows_long_varied_japanese() -> None:
+    text = (
+        "今日は朝から雨が降っていたので家で本を読んだり音楽を聴いたりして過ごしました。"
+        "午後になると空が明るくなり近所の公園まで散歩に出かけました。"
+        "道端の花がきれいに咲いていて季節の変化を感じることができました。"
+        "帰りに小さな本屋へ寄り新しい小説を買ってゆっくり読むことにしました。"
+        "夜は家族と一緒に夕食を作って楽しい時間を過ごしました。"
+        "明日も良い天気になるといいなと思いながら布団に入りました。"
+    )
+    assert not is_hallucination(text)
+
+
 def test_hallucination_phrases():
     assert is_hallucination("ご視聴ありがとうございました")
     assert is_hallucination("Thanks for watching!")

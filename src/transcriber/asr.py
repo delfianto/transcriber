@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import shutil
 import subprocess
 import wave
@@ -188,6 +189,30 @@ def _join_word_tokens(tokens: list[str]) -> str:
     return text
 
 
+def _fallback_segments(text: str, duration: float, cfg: Config) -> list[Segment]:
+    """Approximate cue timing when the speech-LLM could not align word timestamps."""
+
+    text = text.strip()
+    if not text:
+        return []
+    duration = max(duration, 0.0)
+    chunk_count = max(
+        math.ceil(len(text) / max(cfg.split_max_chars, 1)),
+        math.ceil(duration / cfg.split_max_duration) if cfg.split_max_duration > 0 else 1,
+        1,
+    )
+    chunk_size = math.ceil(len(text) / chunk_count)
+    segments: list[Segment] = []
+    for offset in range(0, len(text), chunk_size):
+        chunk = text[offset : offset + chunk_size].strip()
+        if not chunk:
+            continue
+        start = duration * offset / len(text)
+        end = duration * min(offset + chunk_size, len(text)) / len(text)
+        segments.append(Segment(start=start, end=max(end, start), text=chunk))
+    return segments
+
+
 def segments_from_nemo(payload: Any, cfg: Config) -> list[Segment]:
     """Convert a Nemo-Speech JSON result into cue-sized segments."""
 
@@ -210,7 +235,7 @@ def segments_from_nemo(payload: Any, cfg: Config) -> list[Segment]:
         if not text:
             return []
         duration = max(_nemo_number(data.get("duration")), 0.0)
-        return [Segment(start=0.0, end=duration, text=text)]
+        return _fallback_segments(text, duration, cfg)
 
     segments: list[Segment] = []
     buffer: list[tuple[str, float, float]] = []
