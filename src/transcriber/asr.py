@@ -124,6 +124,44 @@ MAX_CUE_FACTOR = 2.0
 NEMO_MAX_CHUNK_SECONDS = 25 * 60
 
 
+NEMO_LANGUAGE_NAMES = {
+    "en": "English",
+    "ja": "Japanese",
+    "zh": "Chinese",
+    "ko": "Korean",
+    "es": "Spanish",
+    "fr": "French",
+    "de": "German",
+    "it": "Italian",
+    "pt": "Portuguese",
+    "ru": "Russian",
+    "ar": "Arabic",
+    "hi": "Hindi",
+    "id": "Indonesian",
+    "th": "Thai",
+    "vi": "Vietnamese",
+    "tr": "Turkish",
+    "nl": "Dutch",
+    "pl": "Polish",
+    "uk": "Ukrainian",
+}
+
+
+def default_nemo_instruction(language: str) -> str | None:
+    """Build a verbatim prompt that anchors the output language."""
+
+    code = language.strip()
+    if not code:
+        return None
+    name = NEMO_LANGUAGE_NAMES.get(code.lower(), code)
+    return (
+        f"Audio transcription. Language: {name}. "
+        "Wording: verbatim, including fillers and repetitions. "
+        "Formatting: punctuation and capitalization. Output: transcript only. "
+        "Ignore background music and non-speech sounds."
+    )
+
+
 def nemo_command(
     wav: Path, cfg: Config, model: NemoSpeechModel, *, diarize: bool = False
 ) -> list[str]:
@@ -142,8 +180,9 @@ def nemo_command(
         cmd.extend(["--gpu", str(cfg.device_index)])
     else:
         cmd.extend(["--device", cfg.device])
-    if cfg.nemo_speech_instruction:
-        cmd.extend(["--instruction", cfg.nemo_speech_instruction])
+    instruction = cfg.nemo_speech_instruction or default_nemo_instruction(cfg.language)
+    if instruction:
+        cmd.extend(["--instruction", instruction])
     if diarize:
         cmd.append("--diarize")
     return cmd

@@ -5,6 +5,7 @@ import pytest
 
 from transcriber.asr import (
     NemoSpeechModel,
+    default_nemo_instruction,
     nemo_command,
     plan_audio_chunks,
     segments_from_nemo,
@@ -204,3 +205,22 @@ def test_transcribe_nemo_chunks_long_audio_and_offsets_times(
     assert [round(s.start, 3) for s in segments] == [0.1, 0.933, 1.767]
     assert [s.text for s in segments] == ["hello", "hello", "hello"]
     assert all(not path.exists() for path in paths)
+
+
+def test_nemo_command_uses_language_instruction_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ASR_LANGUAGE", "ja")
+    monkeypatch.delenv("NEMO_SPEECH_INSTRUCTION", raising=False)
+    cfg = load_config(tmp_path / "unused.toml")
+    cmd = nemo_command(
+        Path("/tmp/sample.wav"),
+        cfg,
+        NemoSpeechModel(binary="nemo-speech"),
+    )
+    instruction = default_nemo_instruction("ja")
+    assert instruction is not None
+    assert "Language: Japanese." in instruction
+    idx = cmd.index("--instruction")
+    assert "Language: Japanese." in cmd[idx + 1]
+    assert "Ignore background music and non-speech sounds." in cmd[idx + 1]

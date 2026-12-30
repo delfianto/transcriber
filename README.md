@@ -93,7 +93,11 @@ decoder or be passed in the engine profile. Optional `[nemo_speech]` settings:
 - `dflash`: optional DFlash2 draft GGUF. DFlash2 needs the batched CUDA path
   with all experts on the GPU, so a 16 GB card should use an engine profile
   with `n_cpu_moe` and `mtp_draft: 0` instead.
-- `instruction`: optional instruction prompt sent with the audio.
+- `instruction`: optional instruction prompt sent with the audio. When empty
+  and a language is configured, transcriber sends a verbatim instruction
+  naming that language (and asking to ignore background music/non-speech) so
+  Nemo-Speech stays in the requested language instead of drifting to English
+  on noisy or music-heavy stretches.
 
 Example profile:
 
