@@ -9,7 +9,7 @@ import subprocess
 import wave
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -84,7 +84,7 @@ def load_model(cfg: Config) -> Any:
         preload_cuda_libs()
 
     try:
-        from faster_whisper import WhisperModel
+        from faster_whisper import WhisperModel  # pyright: ignore[reportMissingTypeStubs]
     except ImportError as exc:  # pragma: no cover
         raise AsrError("faster-whisper is not installed; run `uv sync`") from exc
 
@@ -193,18 +193,23 @@ def segments_from_nemo(payload: Any, cfg: Config) -> list[Segment]:
 
     if not isinstance(payload, dict):
         raise AsrError("Nemo-Speech returned a non-object JSON result")
-    raw_words = payload.get("words")
+    data = cast("dict[str, Any]", payload)
+    raw_words: Any = data.get("words")
     words: list[dict[str, Any]] = (
-        [item for item in raw_words if isinstance(item, dict)]
+        [
+            cast("dict[str, Any]", item)
+            for item in cast("list[Any]", raw_words)
+            if isinstance(item, dict)
+        ]
         if isinstance(raw_words, list)
         else []
     )
     if not words:
-        text_value = payload.get("text")
+        text_value: Any = data.get("text")
         text = text_value.strip() if isinstance(text_value, str) else ""
         if not text:
             return []
-        duration = max(_nemo_number(payload.get("duration")), 0.0)
+        duration = max(_nemo_number(data.get("duration")), 0.0)
         return [Segment(start=0.0, end=duration, text=text)]
 
     segments: list[Segment] = []

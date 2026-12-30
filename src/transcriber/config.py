@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
 from .media import DEFAULT_MEDIA_FORMATS, normalize_formats
 
-try:
-    import tomllib
-except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
-    import tomli as tomllib  # type: ignore[no-redef]  # pyright: ignore[reportMissingImports]
+if sys.version_info >= (3, 11):  # noqa: UP036 - keep Python 3.10 runtime fallback
+    from tomllib import TOMLDecodeError, loads
+else:  # pragma: no cover - Python 3.10 fallback
+    from tomli import TOMLDecodeError, loads  # pyright: ignore[reportMissingImports]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = REPO_ROOT / "config.toml"
@@ -153,17 +154,14 @@ def _read_config(path: Path) -> dict[str, Any]:
     if not path.is_file():
         return {}
     try:
-        raw = tomllib.loads(path.read_text(encoding="utf-8"))
-    except tomllib.TOMLDecodeError as exc:
+        raw = loads(path.read_text(encoding="utf-8"))
+    except TOMLDecodeError as exc:
         raise ConfigError(f"invalid TOML in {path}: {exc}") from exc
-    if not isinstance(raw, dict):
-        raise ConfigError(f"top level of {path} must be a TOML table")
-    data = cast("dict[str, Any]", raw)
     sections = {"paths", "input", "asr", "nemo_speech", "diarization", "output"}
-    unknown = sorted(set(data) - sections)
+    unknown = sorted(set(raw) - sections)
     if unknown:
         raise ConfigError(f"unknown top-level key(s) in {path}: {', '.join(unknown)}")
-    return data
+    return raw
 
 
 @dataclass(frozen=True)
