@@ -194,6 +194,28 @@ def _nemo_number(value: Any) -> float:
     return float(value)
 
 
+def _speech_intervals(audio: np.ndarray, sampling_rate: int) -> list[tuple[float, float]]:
+    """Detect speech regions with faster-whisper's bundled Silero VAD."""
+
+    try:
+        from faster_whisper.vad import VadOptions, get_speech_timestamps  # pyright: ignore[reportMissingTypeStubs, reportUnknownVariableType]
+    except ImportError:  # pragma: no cover - faster-whisper is a core dependency
+        return []
+    options: Any = VadOptions(min_silence_duration_ms=500, speech_pad_ms=200)
+    raw: Any = get_speech_timestamps(audio, options, sampling_rate=sampling_rate)  # pyright: ignore[reportUnknownVariableType]
+    intervals: list[tuple[float, float]] = []
+    if isinstance(raw, list):
+        for item in cast("list[Any]", raw):
+            if not isinstance(item, dict):
+                continue
+            row = cast("dict[str, Any]", item)
+            start = _nemo_number(row.get("start")) / sampling_rate
+            end = _nemo_number(row.get("end")) / sampling_rate
+            if end > start:
+                intervals.append((start, end))
+    return intervals
+
+
 def _speaker_label(number: int) -> str:
     if number <= ALPHABET_SIZE:
         return chr(ord("A") + number - 1)
@@ -230,31 +252,85 @@ def _join_word_tokens(tokens: list[str]) -> str:
     return text
 
 
-def _fallback_segments(text: str, duration: float, cfg: Config) -> list[Segment]:
+def _clip_speech_regions(
+    duration: float, speech_regions: list[tuple[float, float]] | None
+) -> list[tuple[float, float]]:
+    if speech_regions is None:
+        return [(0.0, duration)] if duration > 0 else []
+    regions: list[tuple[float, float]] = []
+    for raw_start, raw_end in speech_regions:
+        start = max(0.0, min(duration, float(raw_start)))
+        end = max(0.0, min(duration, float(raw_end)))
+        if end > start:
+            regions.append((start, end))
+    return regions
+
+
+def _fallback_segments(
+    text: str,
+    duration: float,
+    cfg: Config,
+    speech_regions: list[tuple[float, float]] | None = None,
+) -> list[Segment]:
     """Approximate cue timing when the speech-LLM could not align word timestamps."""
 
     text = text.strip()
     if not text:
         return []
     duration = max(duration, 0.0)
-    chunk_count = max(
-        math.ceil(len(text) / max(cfg.split_max_chars, 1)),
-        math.ceil(duration / cfg.split_max_duration) if cfg.split_max_duration > 0 else 1,
-        1,
-    )
-    chunk_size = math.ceil(len(text) / chunk_count)
+    regions = _clip_speech_regions(duration, speech_regions)
+    active_total = sum(end - start for start, end in regions)
+    if active_total <= 0:
+        return []
+
     segments: list[Segment] = []
-    for offset in range(0, len(text), chunk_size):
-        chunk = text[offset : offset + chunk_size].strip()
-        if not chunk:
+    total_chars = len(text)
+    cursor_char = 0
+    cumulative = 0.0
+    for index, (region_start, region_end) in enumerate(regions):
+        cumulative += region_end - region_start
+        end_char = (
+            total_chars
+            if index == len(regions) - 1
+            else round(total_chars * cumulative / active_total)
+        )
+        if end_char <= cursor_char:
             continue
-        start = duration * offset / len(text)
-        end = duration * min(offset + chunk_size, len(text)) / len(text)
-        segments.append(Segment(start=start, end=max(end, start), text=chunk))
+        sub = text[cursor_char:end_char].strip()
+        cursor_char = end_char
+        if not sub:
+            continue
+        region_duration = region_end - region_start
+        chunk_count = max(
+            math.ceil(len(sub) / max(cfg.split_max_chars, 1)),
+            math.ceil(region_duration / cfg.split_max_duration)
+            if cfg.split_max_duration > 0
+            else 1,
+            1,
+        )
+        chunk_size = math.ceil(len(sub) / chunk_count)
+        pieces = [
+            sub[offset : offset + chunk_size].strip() for offset in range(0, len(sub), chunk_size)
+        ]
+        pieces = [piece for piece in pieces if piece]
+        if not pieces:
+            continue
+        total_piece_chars = sum(len(piece) for piece in pieces)
+        cursor_time = region_start
+        for piece in pieces:
+            piece_duration = region_duration * len(piece) / total_piece_chars
+            end_time = min(region_end, cursor_time + piece_duration)
+            segments.append(Segment(start=cursor_time, end=max(end_time, cursor_time), text=piece))
+            cursor_time = end_time
     return segments
 
 
-def segments_from_nemo(payload: Any, cfg: Config) -> list[Segment]:
+def segments_from_nemo(
+    payload: Any,
+    cfg: Config,
+    *,
+    speech_regions: list[tuple[float, float]] | None = None,
+) -> list[Segment]:
     """Convert a Nemo-Speech JSON result into cue-sized segments."""
 
     if not isinstance(payload, dict):
@@ -276,7 +352,7 @@ def segments_from_nemo(payload: Any, cfg: Config) -> list[Segment]:
         if not text:
             return []
         duration = max(_nemo_number(data.get("duration")), 0.0)
-        return _fallback_segments(text, duration, cfg)
+        return _fallback_segments(text, duration, cfg, speech_regions)
 
     segments: list[Segment] = []
     buffer: list[tuple[str, float, float]] = []
@@ -334,7 +410,12 @@ def plan_audio_chunks(
 
 
 def _run_nemo_chunk(
-    wav: Path, cfg: Config, model: NemoSpeechModel, *, diarize: bool = False
+    wav: Path,
+    cfg: Config,
+    model: NemoSpeechModel,
+    *,
+    diarize: bool = False,
+    speech_regions: list[tuple[float, float]] | None = None,
 ) -> list[Segment]:
     cmd = nemo_command(wav, cfg, model, diarize=diarize)
     try:
@@ -348,17 +429,64 @@ def _run_nemo_chunk(
         payload: Any = json.loads(proc.stdout)
     except json.JSONDecodeError as exc:
         raise AsrError(f"Nemo-Speech returned invalid JSON: {exc}") from exc
-    return segments_from_nemo(payload, cfg)
+    return segments_from_nemo(payload, cfg, speech_regions=speech_regions)
 
 
-def _write_wav_chunk(source: wave.Wave_read, path: Path, start_frame: int, end_frame: int) -> None:
+def _prepare_nemo_chunk(
+    source: wave.Wave_read,
+    path: Path,
+    start_frame: int,
+    end_frame: int,
+    cfg: Config,
+) -> tuple[float, list[tuple[float, float]]] | None:
+    channels = source.getnchannels()
+    sample_width = source.getsampwidth()
+    frame_rate = source.getframerate()
+    if channels != WAV_CHANNELS or sample_width != WAV_SAMPLE_WIDTH:
+        raise AsrError(
+            f"expected mono 16-bit PCM wav, got channels={channels} width={sample_width}"
+        )
+    total_frames = end_frame - start_frame
     source.setpos(start_frame)
-    frames = source.readframes(end_frame - start_frame)
+    raw = source.readframes(total_frames)
+    local_duration = total_frames / frame_rate
+    if cfg.vad:
+        audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+        intervals = _speech_intervals(audio, frame_rate)
+        clipped: list[tuple[float, float]] = []
+        for raw_start, raw_end in intervals:
+            start = max(0.0, min(local_duration, raw_start))
+            end = max(0.0, min(local_duration, raw_end))
+            if end > start:
+                clipped.append((start, end))
+        if not clipped:
+            return None
+        intervals = clipped
+    else:
+        intervals = [(0.0, local_duration)]
+
+    first_frame = max(0, round(intervals[0][0] * frame_rate))
+    last_frame = min(total_frames, round(intervals[-1][1] * frame_rate))
+    if last_frame <= first_frame:
+        return None
+    trimmed_raw = raw[first_frame * WAV_SAMPLE_WIDTH : last_frame * WAV_SAMPLE_WIDTH]
     with wave.open(str(path), "wb") as target:
-        target.setnchannels(source.getnchannels())
-        target.setsampwidth(source.getsampwidth())
-        target.setframerate(source.getframerate())
-        target.writeframes(frames)
+        target.setnchannels(WAV_CHANNELS)
+        target.setsampwidth(WAV_SAMPLE_WIDTH)
+        target.setframerate(frame_rate)
+        target.writeframes(trimmed_raw)
+
+    base = first_frame / frame_rate
+    trimmed_duration = (last_frame - first_frame) / frame_rate
+    regions: list[tuple[float, float]] = []
+    for start, end in intervals:
+        local_start = max(0.0, start - base)
+        local_end = min(trimmed_duration, end - base)
+        if local_end > local_start:
+            regions.append((local_start, local_end))
+    if not regions:
+        regions = [(0.0, trimmed_duration)]
+    return (start_frame + first_frame) / frame_rate, regions
 
 
 def _transcribe_nemo(
@@ -368,13 +496,19 @@ def _transcribe_nemo(
         with wave.open(str(wav), "rb") as source:
             frame_rate = source.getframerate()
             total_frames = source.getnframes()
+            channels = source.getnchannels()
+            sample_width = source.getsampwidth()
     except (OSError, wave.Error) as exc:
         raise AsrError(f"failed to read WAV input {wav}: {exc}") from exc
     if frame_rate <= 0:
         raise AsrError(f"invalid WAV frame rate in {wav}")
+    if channels != WAV_CHANNELS or sample_width != WAV_SAMPLE_WIDTH:
+        raise AsrError(
+            f"expected mono 16-bit PCM wav, got channels={channels} width={sample_width}"
+        )
     duration = total_frames / frame_rate
     ranges = plan_audio_chunks(duration, NEMO_MAX_CHUNK_SECONDS)
-    if len(ranges) == 1:
+    if len(ranges) == 1 and not cfg.vad:
         return _run_nemo_chunk(wav, cfg, model, diarize=diarize)
 
     segments: list[Segment] = []
@@ -386,14 +520,22 @@ def _transcribe_nemo(
             start_frame = round(start_s * frame_rate)
             end_frame = total_frames if index == len(ranges) - 1 else round(end_s * frame_rate)
             chunk_path = Path(tmp) / f"chunk-{index:03d}.wav"
-            _write_wav_chunk(source, chunk_path, start_frame, end_frame)
+            prepared = _prepare_nemo_chunk(source, chunk_path, start_frame, end_frame, cfg)
+            if prepared is None:
+                continue
+            offset, speech_regions = prepared
             try:
-                chunk_segments = _run_nemo_chunk(chunk_path, cfg, model, diarize=diarize)
+                chunk_segments = _run_nemo_chunk(
+                    chunk_path,
+                    cfg,
+                    model,
+                    diarize=diarize,
+                    speech_regions=speech_regions,
+                )
             except AsrError as exc:
                 raise AsrError(
                     f"Nemo-Speech chunk {index + 1}/{len(ranges)} failed: {exc}"
                 ) from exc
-            offset = start_frame / frame_rate
             for segment in chunk_segments:
                 segment.start += offset
                 segment.end += offset

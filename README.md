@@ -124,7 +124,11 @@ from the model's CTC alignment and are grouped into subtitle cues by the same
 25 minutes are automatically split into balanced chunks of at most 25 minutes
 each (for example, a 30-minute file becomes two 15-minute chunks) and segment
 times are shifted back to the full recording timeline. This keeps each request
-within a 16 GB profile's context window. With the `nemo-speech` backend,
+within a 16 GB profile's context window. With `[asr] vad = true` (the default),
+Nemo-Speech uses the Silero VAD bundled with faster-whisper to trim leading and
+trailing non-speech before each request, skip silence-only chunks, and constrain
+approximate fallback cues to detected speech regions instead of stretching them
+across silent/music-only spans. With the `nemo-speech` backend,
 `run --diarize` uses the speech-LLM's native speaker tags instead of
 pyannote.audio. `transcriber doctor` also checks the runtime binary and any
 configured YAML/DFlash2 files.

@@ -125,6 +125,7 @@ def test_transcribe_uses_nemo_runtime_output(
     monkeypatch.setenv("ASR_BACKEND", "nemo-speech")
     monkeypatch.setenv("ASR_MODEL", str(tmp_path / "decoder.gguf"))
     monkeypatch.setenv("MODELS_DIR", str(tmp_path))
+    monkeypatch.setenv("ASR_VAD", "false")
     wav = tmp_path / "sample.wav"
     _write_silence_wav(wav, 0.5)
     cfg = load_config(tmp_path / "unused.toml")
@@ -172,6 +173,7 @@ def test_transcribe_nemo_chunks_long_audio_and_offsets_times(
     monkeypatch.setenv("ASR_BACKEND", "nemo-speech")
     monkeypatch.setenv("ASR_MODEL", str(tmp_path / "decoder.gguf"))
     monkeypatch.setenv("MODELS_DIR", str(tmp_path))
+    monkeypatch.setenv("ASR_VAD", "false")
     monkeypatch.setattr("transcriber.asr.NEMO_MAX_CHUNK_SECONDS", 1.0)
     wav = tmp_path / "long.wav"
     _write_silence_wav(wav, 2.5)
@@ -224,3 +226,58 @@ def test_nemo_command_uses_language_instruction_by_default(
     idx = cmd.index("--instruction")
     assert "Language: Japanese." in cmd[idx + 1]
     assert "Ignore background music and non-speech sounds." in cmd[idx + 1]
+
+
+def test_nemo_fallback_uses_speech_regions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ASR_SPLIT_MAX_CHARS", "20")
+    monkeypatch.setenv("ASR_SPLIT_MAX_DURATION", "3")
+    cfg = load_config(tmp_path / "unused.toml")
+    text = "あいうえおかきくけこ" * 10
+    segments = segments_from_nemo(
+        {"text": text, "duration": 60.0, "words": []},
+        cfg,
+        speech_regions=[(10.0, 20.0), (35.0, 45.0)],
+    )
+    assert segments
+    assert "".join(s.text for s in segments) == text
+    for seg in segments:
+        assert any(
+            region_start <= seg.start and seg.end <= region_end
+            for region_start, region_end in [(10.0, 20.0), (35.0, 45.0)]
+        )
+
+
+def test_nemo_vad_trims_silence_and_offsets_segments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ASR_BACKEND", "nemo-speech")
+    monkeypatch.setenv("ASR_MODEL", str(tmp_path / "decoder.gguf"))
+    monkeypatch.setenv("MODELS_DIR", str(tmp_path))
+    monkeypatch.setenv("ASR_VAD", "true")
+    wav = tmp_path / "sample.wav"
+    _write_silence_wav(wav, 2.0)
+    cfg = load_config(tmp_path / "unused.toml")
+    durations: list[float] = []
+
+    class Done:
+        returncode = 0
+        stdout = '{"text":"hello","duration":0.8,"words":[{"word":"hello","start":0.1,"end":0.2}]}'
+        stderr = ""
+
+    def fake_vad(audio: object, rate: int) -> list[tuple[float, float]]:
+        assert audio is not None
+        assert rate == 16000
+        return [(1.0, 1.8)]
+
+    def fake_run(cmd: list[str], **kwargs: object) -> Done:
+        assert kwargs["capture_output"] is True
+        with wave.open(cmd[2], "rb") as handle:
+            durations.append(handle.getnframes() / handle.getframerate())
+        return Done()
+
+    monkeypatch.setattr("transcriber.asr._speech_intervals", fake_vad)
+    monkeypatch.setattr("transcriber.asr.subprocess.run", fake_run)
+    segments = transcribe(wav, cfg, NemoSpeechModel(binary="nemo-speech"))
+    assert durations == [pytest.approx(0.8)]
+    assert [round(s.start, 3) for s in segments] == [1.1]
+    assert [round(s.end, 3) for s in segments] == [1.2]
